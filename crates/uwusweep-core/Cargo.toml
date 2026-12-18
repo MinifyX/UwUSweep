@@ -16,9 +16,11 @@ tracing.workspace = true
 walkdir.workspace = true
 
 [target.'cfg(windows)'.dependencies]
+png = "0.18"
 winreg = "0.55"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
+  "Win32_Graphics_Gdi",
   "Win32_Security",
   "Win32_Security_Authorization",
   "Win32_Storage_FileSystem",

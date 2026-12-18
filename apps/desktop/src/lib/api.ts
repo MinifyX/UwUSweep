@@ -143,6 +143,38 @@ export const api = {
   openLogFolder: () => invoke<void>('open_log_folder'),
 };
 
+// ------------------------------------------------------------ program icons
+
+/**
+ * Real program icons as `data:` URLs (PNG or SVG), or `null` when a program
+ * has none: then show the neutral app symbol from the design package's
+ * `ICONS`, never a blob avatar. Rust keeps converted icons on disk; these
+ * also remember each answer for the session, so rows can ask freely.
+ */
+const iconRequests = new Map<string, Promise<string | null>>();
+
+function remembered(key: string, load: () => Promise<string | null>) {
+  let request = iconRequests.get(key);
+  if (!request) {
+    request = load().catch(() => null);
+    iconRequests.set(key, request);
+  }
+  return request;
+}
+
+export const iconsApi = {
+  /** The icon of an app from the last `appsList()`, by its id. */
+  appIcon: (id: string) =>
+    remembered(`app:${id}`, () => invoke<string | null>('app_icon', { id })),
+  /** The icon of the program an autostart entry starts. */
+  programIcon: ({ command, location }: Pick<AutostartEntry, 'command' | 'location'>) =>
+    remembered(`program:${command}\n${location}`, () =>
+      invoke<string | null>('program_icon', { command, location }),
+    ),
+  /** Forget remembered answers, e.g. after a new app list. */
+  clear: () => iconRequests.clear(),
+};
+
 export const isCancelled = (error: unknown) => String(error) === 'cancelled';
 
 /** An error from Rust as one line. */

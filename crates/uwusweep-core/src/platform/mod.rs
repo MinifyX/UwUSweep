@@ -17,6 +17,10 @@
 //!   key or value to JSON and delete it, and back. `Unsupported` off Windows.
 //! - `registry_snapshot() -> BTreeSet<String>` — key paths for install traces;
 //!   empty off Windows.
+//! - `app_icon(&App) -> Option<IconSource>`, `program_icon(command,
+//!   location) -> Option<IconSource>` — where a program's icon is; and
+//!   `convert_icon(&IconSource) -> Option<Vec<u8>>` — PNG for the sources
+//!   [`crate::icons`] cannot read itself (Windows resources, old `.icns`).
 //! - `is_elevated() -> bool`.
 //! - `run_elevated(exe: &Path, args: &[String]) -> Result<i32>` — starts a
 //!   program with admin rights (UAC, the macOS admin prompt, pkexec), waits,
@@ -36,6 +40,10 @@ pub use unix::secure_dir;
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::*;
+#[cfg(target_os = "linux")]
+mod icons_linux;
+#[cfg(target_os = "linux")]
+pub use icons_linux::{app_icon, convert_icon, program_icon};
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -44,6 +52,10 @@ mod macos;
 mod macos_parse;
 #[cfg(target_os = "macos")]
 pub use macos::*;
+#[cfg(target_os = "macos")]
+mod icons_macos;
+#[cfg(target_os = "macos")]
+pub use icons_macos::{app_icon, convert_icon, program_icon};
 
 #[cfg(windows)]
 mod windows;
