@@ -420,6 +420,38 @@ fn quarantine_reveal(app: tauri::AppHandle, id: String) -> Result<()> {
     app.opener().reveal_item_in_dir(dir).map_err(text)
 }
 
+/// Where converted program icons are kept between runs.
+fn icon_cache(app: &tauri::AppHandle) -> Result<PathBuf> {
+    Ok(app.path().app_cache_dir().map_err(text)?.join("icons"))
+}
+
+/// The real icon of an app from the last list, as a `data:` URL; `None`
+/// when it has none (the page shows a neutral symbol).
+#[tauri::command]
+async fn app_icon(app: tauri::AppHandle, id: String) -> Result<Option<String>> {
+    blocking(move || {
+        let listed = state(&app).app(&id)?;
+        Ok(uwusweep_core::icons::app_icon(&icon_cache(&app)?, &listed))
+    })
+    .await
+}
+
+/// The icon of the program an autostart entry starts, as a `data:` URL.
+#[tauri::command]
+async fn program_icon(
+    app: tauri::AppHandle,
+    command: String,
+    location: String,
+) -> Result<Option<String>> {
+    blocking(move || {
+        let cache = icon_cache(&app)?;
+        Ok(uwusweep_core::icons::program_icon(
+            &cache, &command, &location,
+        ))
+    })
+    .await
+}
+
 #[tauri::command]
 async fn autostart_list() -> Result<Vec<AutostartEntry>> {
     blocking(|| platform::autostart_list().map_err(text)).await
@@ -596,6 +628,8 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             platform_info,
             apps_list,
+            app_icon,
+            program_icon,
             leftovers_scan,
             uninstall_start,
             quarantine_put,

@@ -4197,6 +4197,7 @@ version = "0.1.0-beta.2"
 dependencies = [
  "libc",
  "plist",
+ "png",
  "serde",
  "serde_json",
  "sha2",

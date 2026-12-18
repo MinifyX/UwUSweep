@@ -9,6 +9,7 @@
 
 pub mod autostart;
 pub mod helper;
+pub mod icons;
 pub mod model;
 pub mod platform;
 pub mod quarantine;
