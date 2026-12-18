@@ -144,7 +144,7 @@ pub fn list_apps() -> Result<Vec<App>> {
 
 /// Runs an uninstall command line and waits for it and everything it
 /// started.
-fn run_line(line: &str) -> Result<u32> {
+pub(crate) fn run_line(line: &str) -> Result<u32> {
     let mut cmd = wide(line);
     // SAFETY: zeroed STARTUPINFOW/PROCESS_INFORMATION are their documented
     // empty states; every handle received is closed below.

@@ -15,12 +15,14 @@
 //! - `trash_registry(&Leftover, dest: &Path) -> Result<()>` and
 //!   `restore_registry(&TrashItem, src: &Path) -> Result<()>` — export a
 //!   key or value to JSON and delete it, and back. `Unsupported` off Windows.
-//! - `registry_snapshot() -> BTreeSet<String>` — key paths for install traces;
+//! - `registry_snapshot() -> BTreeSet<String>` — key paths for install watches;
 //!   empty off Windows.
 //! - `app_icon(&App) -> Option<IconSource>`, `program_icon(command,
 //!   location) -> Option<IconSource>` — where a program's icon is; and
 //!   `convert_icon(&IconSource) -> Option<Vec<u8>>` — PNG for the sources
 //!   [`crate::icons`] cannot read itself (Windows resources, old `.icns`).
+//! - `run_installer(path) -> Result<bool>` (in `setup.rs`) — starts a setup
+//!   for an install watch; `true` when it waited for the setup to exit.
 //! - `is_elevated() -> bool`.
 //! - `run_elevated(exe: &Path, args: &[String]) -> Result<i32>` — starts a
 //!   program with admin rights (UAC, the macOS admin prompt, pkexec), waits,
@@ -30,6 +32,9 @@
 //! - `secure_dir(path, private) -> Result<()>` — creates a folder there, or
 //!   checks an existing one, and locks it to admins (`private`: admins only,
 //!   else readable by users too).
+
+mod setup;
+pub use setup::run_installer;
 
 #[cfg(unix)]
 mod unix;

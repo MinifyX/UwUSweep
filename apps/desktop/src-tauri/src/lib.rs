@@ -1,6 +1,11 @@
 //! UwUSweep's shell: hands the page the core's app list, leftover search,
-//! trash, install traces and autostart list as commands, and starts the
+//! trash, install watches and autostart list as commands, and starts the
 //! elevated helper (this same binary) when a step needs admin rights.
+//!
+//! A setup opened through UwUSweep (Explorer's "Install with UwUSweep", Open
+//! with, a file argument, a second start, or a drop on the window) starts an
+//! install watch by itself: snapshot, run the setup, snapshot again once it
+//! has exited. The page follows it through the `install-watch` event.
 
 mod log;
 
@@ -8,18 +13,18 @@ use std::path::{Path, PathBuf};
 
 use parking_lot::Mutex;
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use uwusweep_core::helper::{self, Op, Outcome};
-use uwusweep_core::snapshot::{self, Snapshot, Traces};
+use uwusweep_core::snapshot::{self, Snapshot, Watches};
 use uwusweep_core::trash::{self, real_path, valid_id, PutReport, Trash, ADMIN_PREFIX};
 use uwusweep_core::{
-    platform, scan, App, AutostartEntry, ItemKind, Leftover, ScanLevel, Source, Trace, TrashBatch,
-    TrashItem,
+    platform, scan, App, AutostartEntry, InstallWatch, ItemKind, Leftover, ScanLevel, Source,
+    TrashBatch, TrashItem,
 };
 
-/// What a picked installer may be; anything else is not started.
+/// What a setup may be; anything else is not started.
 const INSTALLER_EXTENSIONS: &[&str] = &[
     "exe",
     "msi",
@@ -41,11 +46,8 @@ struct AppState {
     /// The last leftover search. Only these items may go into the trash,
     /// with the flags the search gave them, whatever the page sends.
     scanned: Mutex<Vec<Leftover>>,
-    /// The snapshot of a running install trace.
-    trace: Mutex<Option<Snapshot>>,
-    /// The installer the user picked last; the only one `installer_open`
-    /// starts.
-    picked: Mutex<Option<PathBuf>>,
+    /// The install watch, if one runs or just ended.
+    watch: Mutex<Watch>,
 }
 
 impl AppState {
@@ -72,8 +74,9 @@ impl AppState {
         Ok(Trash::new(root))
     }
 
-    fn traces(&self) -> Traces {
-        Traces::new(self.data.join("traces"))
+    /// Still `traces/`: the folder of 0.1, whose watches stay valid.
+    fn watches(&self) -> Watches {
+        Watches::new(self.data.join("traces"))
     }
 
     fn app(&self, id: &str) -> Result<App> {
@@ -173,11 +176,11 @@ async fn leftovers_scan(
     blocking(move || {
         let state = state(&app);
         let target = state.app(&app_id)?;
-        let traces = state.traces().list().unwrap_or_else(|error| {
-            tracing::warn!(%error, "traces");
+        let watches = state.watches().list().unwrap_or_else(|error| {
+            tracing::warn!(%error, "install watches");
             Vec::new()
         });
-        let found = scan::find_leftovers(&target, level, &traces);
+        let found = scan::find_leftovers(&target, level, &watches);
         *state.scanned.lock() = found.clone();
         Ok(found)
     })
@@ -476,79 +479,250 @@ async fn autostart_set(app: tauri::AppHandle, entry: AutostartEntry, enabled: bo
     .await
 }
 
-#[tauri::command]
-async fn trace_start(app: tauri::AppHandle) -> Result<()> {
-    blocking(move || {
-        let before = snapshot::take().map_err(text)?;
-        *state(&app).trace.lock() = Some(before);
-        Ok(())
-    })
-    .await
+/// Where an install watch stands; sent as the `install-watch` event and
+/// returned by `watch_status`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "phase", rename_all = "camelCase")]
+enum WatchStatus {
+    Idle,
+    /// The snapshot before; the setup starts after it.
+    #[serde(rename_all = "camelCase")]
+    Preparing {
+        setup: String,
+    },
+    /// The setup runs. `auto`: the watch ends when it exits; otherwise the
+    /// system only opened it and the user ends it with `watch_finish`.
+    #[serde(rename_all = "camelCase")]
+    Running {
+        setup: String,
+        auto: bool,
+    },
+    /// The snapshot after.
+    #[serde(rename_all = "camelCase")]
+    Finishing {
+        setup: String,
+    },
+    Done {
+        watch: InstallWatch,
+    },
+    /// `error` is `"cancelled"` when the user declined the admin prompt.
+    #[serde(rename_all = "camelCase")]
+    Failed {
+        setup: String,
+        error: String,
+    },
 }
 
-#[tauri::command]
-async fn trace_finish(app: tauri::AppHandle, name: String) -> Result<Trace> {
-    blocking(move || {
-        let state = state(&app);
-        let before = state
-            .trace
-            .lock()
-            .take()
-            .ok_or_else(|| "no trace running".to_owned())?;
-        let after = snapshot::take().map_err(text)?;
-        let (items, app_ids) = snapshot::diff(&before, &after);
-        let name = name.trim();
-        let name = if !name.is_empty() {
-            name.chars().take(120).collect()
-        } else {
-            app_ids
-                .iter()
-                .find_map(|id| after.apps.get(id).cloned())
-                .unwrap_or_else(|| "Installation".into())
+struct Watch {
+    status: WatchStatus,
+    /// The setup's path while a watch runs.
+    setup: Option<PathBuf>,
+    before: Option<Snapshot>,
+    /// Bumped by every start and cancel, so a stale worker drops its result.
+    run: u64,
+}
+
+impl Watch {
+    fn busy(&self) -> bool {
+        matches!(
+            self.status,
+            WatchStatus::Preparing { .. }
+                | WatchStatus::Running { .. }
+                | WatchStatus::Finishing { .. }
+        )
+    }
+}
+
+/// Sets the status of watch `run` and tells the page; false when that watch
+/// was cancelled or replaced meanwhile.
+fn set_status(app: &tauri::AppHandle, run: u64, status: WatchStatus) -> bool {
+    {
+        let mut watch = state(app).inner().watch.lock();
+        if watch.run != run {
+            return false;
+        }
+        watch.status = status.clone();
+    }
+    if let Err(error) = app.emit("install-watch", &status) {
+        tracing::warn!(%error, "install-watch event");
+    }
+    true
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Starts an install watch for the setup at `path`: snapshot, run it, and,
+/// when the system lets us wait for it, finish once it has exited.
+fn begin_watch(app: &tauri::AppHandle, path: PathBuf) -> Result<()> {
+    if !is_installer(&path) {
+        return Err("not an installer".into());
+    }
+    let setup = file_name(&path);
+    let run = {
+        let mut watch = state(app).inner().watch.lock();
+        if watch.busy() {
+            return Err("an install watch is already running".into());
+        }
+        watch.run += 1;
+        watch.setup = Some(path.clone());
+        watch.before = None;
+        watch.run
+    };
+    set_status(
+        app,
+        run,
+        WatchStatus::Preparing {
+            setup: setup.clone(),
+        },
+    );
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let fail = |error: String| {
+            tracing::warn!(%error, "install watch");
+            set_status(
+                &app,
+                run,
+                WatchStatus::Failed {
+                    setup: setup.clone(),
+                    error,
+                },
+            );
         };
-        let created = uwusweep_core::now();
-        let trace = Trace {
-            id: format!("{created}-{}", std::process::id()),
-            name,
-            created,
-            app_ids,
-            items,
+        let before = match snapshot::take() {
+            Ok(before) => before,
+            Err(error) => return fail(text(error)),
         };
-        state.traces().save(&trace).map_err(text)?;
-        Ok(trace)
-    })
-    .await
+        {
+            let mut watch = state(&app).inner().watch.lock();
+            if watch.run != run {
+                return;
+            }
+            watch.before = Some(before);
+        }
+        let running = |auto| WatchStatus::Running {
+            setup: setup.clone(),
+            auto,
+        };
+        if !set_status(&app, run, running(true)) {
+            return;
+        }
+        match platform::run_installer(&path) {
+            Ok(true) => {
+                // Errors end up in the status; a cancelled watch has none.
+                let _ = finish_watch(&app, run);
+            }
+            Ok(false) => {
+                set_status(&app, run, running(false));
+            }
+            Err(error) => fail(text(error)),
+        }
+    });
+    Ok(())
+}
+
+/// The snapshot after and the saved watch; also ends a watch whose setup
+/// still runs, when the user says it is done.
+fn finish_watch(app: &tauri::AppHandle, run: u64) -> Result<InstallWatch> {
+    let (before, setup) = {
+        let mut watch = state(app).inner().watch.lock();
+        if watch.run != run || !matches!(watch.status, WatchStatus::Running { .. }) {
+            return Err("no install watch running".into());
+        }
+        let before = watch.before.take().ok_or("no install watch running")?;
+        (before, watch.setup.take().unwrap_or_default())
+    };
+    let name = file_name(&setup);
+    set_status(
+        app,
+        run,
+        WatchStatus::Finishing {
+            setup: name.clone(),
+        },
+    );
+    let result = snapshot::take().map_err(text).and_then(|after| {
+        let id = format!("{}-{}", uwusweep_core::now(), std::process::id());
+        let watch = snapshot::record(&before, &after, Some(&name), id);
+        state(app).watches().save(&watch).map_err(text)?;
+        Ok(watch)
+    });
+    set_status(
+        app,
+        run,
+        match &result {
+            Ok(watch) => WatchStatus::Done {
+                watch: watch.clone(),
+            },
+            Err(error) => WatchStatus::Failed {
+                setup: name,
+                error: error.clone(),
+            },
+        },
+    );
+    result
 }
 
 #[tauri::command]
-fn trace_cancel(state: State<'_, AppState>) {
-    state.trace.lock().take();
+fn watch_status(state: State<'_, AppState>) -> WatchStatus {
+    state.watch.lock().status.clone()
 }
 
+/// Lets the user pick a setup and starts watching it; `None` when the
+/// dialog was closed.
 #[tauri::command]
-async fn traces_list(app: tauri::AppHandle) -> Result<Vec<Trace>> {
-    blocking(move || state(&app).traces().list().map_err(text)).await
-}
-
-#[tauri::command]
-async fn trace_delete(app: tauri::AppHandle, id: String) -> Result<()> {
-    blocking(move || state(&app).traces().delete(&id).map_err(text)).await
-}
-
-/// Lets the user pick an installer to start during a trace.
-#[tauri::command]
-async fn install_pick(app: tauri::AppHandle) -> Result<Option<String>> {
+async fn watch_pick(app: tauri::AppHandle) -> Result<Option<String>> {
     blocking(move || {
-        let picked = app
+        let Some(path) = app
             .dialog()
             .file()
             .add_filter("Installer", INSTALLER_EXTENSIONS)
             .blocking_pick_file()
-            .and_then(|file| file.into_path().ok());
-        *state(&app).picked.lock() = picked.clone();
-        Ok(picked.map(|path| path.to_string_lossy().into_owned()))
+            .and_then(|file| file.into_path().ok())
+        else {
+            return Ok(None);
+        };
+        begin_watch(&app, path.clone())?;
+        Ok(Some(path.to_string_lossy().into_owned()))
     })
     .await
+}
+
+/// Ends the running watch now: when the system only opened the setup, or
+/// the user knows it is done while something it started still runs.
+#[tauri::command]
+async fn watch_finish(app: tauri::AppHandle) -> Result<InstallWatch> {
+    blocking(move || {
+        let run = state(&app).inner().watch.lock().run;
+        finish_watch(&app, run)
+    })
+    .await
+}
+
+/// Drops the running watch (or the last result); the setup itself is left
+/// alone.
+#[tauri::command]
+fn watch_cancel(app: tauri::AppHandle) {
+    let run = {
+        let mut watch = state(&app).inner().watch.lock();
+        watch.run += 1;
+        watch.setup = None;
+        watch.before = None;
+        watch.run
+    };
+    set_status(&app, run, WatchStatus::Idle);
+}
+
+#[tauri::command]
+async fn watches_list(app: tauri::AppHandle) -> Result<Vec<InstallWatch>> {
+    blocking(move || state(&app).watches().list().map_err(text)).await
+}
+
+#[tauri::command]
+async fn watch_delete(app: tauri::AppHandle, id: String) -> Result<()> {
+    blocking(move || state(&app).watches().delete(&id).map_err(text)).await
 }
 
 fn is_installer(path: &Path) -> bool {
@@ -563,15 +737,28 @@ fn is_installer(path: &Path) -> bool {
             })
 }
 
-/// Starts the picked installer the way the system would on a double-click.
-#[tauri::command]
-fn installer_open(app: tauri::AppHandle, path: String) -> Result<()> {
-    // Only what the user picked in the dialog, not any path the page names.
-    let picked = state(&app).picked.lock().take();
-    if picked.as_deref() != Some(Path::new(&path)) || !is_installer(Path::new(&path)) {
-        return Err("not an installer".into());
+/// The setup named on a command line (Explorer's menu entry, Open with, a
+/// second start): the first argument that is not a flag, relative to `cwd`,
+/// or a `file://` URL (desktop entries with `%U`).
+fn setup_arg(args: &[String], cwd: &Path) -> Option<PathBuf> {
+    let arg = args.iter().skip(1).find(|arg| !arg.starts_with('-'))?;
+    let path = match tauri::Url::parse(arg) {
+        Ok(url) if url.scheme() == "file" => url.to_file_path().ok()?,
+        _ => cwd.join(arg),
+    };
+    Some(path).filter(|path| is_installer(path))
+}
+
+/// Starts a watch for a setup that reached us from outside the page, and
+/// brings the window forward.
+fn offer_setup(app: &tauri::AppHandle, path: PathBuf) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
     }
-    app.opener().open_path(path, None::<&str>).map_err(text)
+    if let Err(error) = begin_watch(app, path) {
+        tracing::warn!(%error, "setup from outside");
+    }
 }
 
 /// Shows a leftover in the file manager. Reveal only: nothing is opened or run.
@@ -611,6 +798,19 @@ fn open_log_folder(app: tauri::AppHandle) -> Result<()> {
 
 pub fn run() {
     tauri::Builder::default()
+        // First: a second start hands its setup to this one and quits.
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            let path = setup_arg(&args, Path::new(&cwd));
+            match path {
+                Some(path) => offer_setup(app, path),
+                None => {
+                    if let Some(window) = app.get_webview_window("main") {
+                        let _ = window.unminimize();
+                        let _ = window.set_focus();
+                    }
+                }
+            }
+        }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -620,10 +820,27 @@ pub fn run() {
                 elevated: platform::is_elevated(),
                 apps: Mutex::new(Vec::new()),
                 scanned: Mutex::new(Vec::new()),
-                trace: Mutex::new(None),
-                picked: Mutex::new(None),
+                watch: Mutex::new(Watch {
+                    status: WatchStatus::Idle,
+                    setup: None,
+                    before: None,
+                    run: 0,
+                }),
             });
+            let args: Vec<String> = std::env::args().collect();
+            let cwd = std::env::current_dir().unwrap_or_default();
+            if let Some(path) = setup_arg(&args, &cwd) {
+                offer_setup(app.handle(), path);
+            }
             Ok(())
+        })
+        .on_window_event(|window, event| {
+            // Only Rust sees dropped paths; the page never names one.
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if let Some(path) = paths.iter().find(|path| is_installer(path)) {
+                    offer_setup(window.app_handle(), path.clone());
+                }
+            }
         })
         .invoke_handler(tauri::generate_handler![
             platform_info,
@@ -640,20 +857,33 @@ pub fn run() {
             trash_reveal,
             autostart_list,
             autostart_set,
-            trace_start,
-            trace_finish,
-            trace_cancel,
-            traces_list,
-            trace_delete,
-            install_pick,
-            installer_open,
+            watch_status,
+            watch_pick,
+            watch_finish,
+            watch_cancel,
+            watches_list,
+            watch_delete,
             reveal_path,
             open_link,
             log_detail,
             open_log_folder,
         ])
-        .run(tauri::generate_context!())
-        .expect("UwUSweep failed to start");
+        .build(tauri::generate_context!())
+        .expect("UwUSweep failed to start")
+        .run(|_app, _event| {
+            // macOS hands Open with and Finder drops on the Dock icon over as
+            // an event, not as arguments.
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = _event {
+                if let Some(path) = urls
+                    .iter()
+                    .filter_map(|url| url.to_file_path().ok())
+                    .find(|path| is_installer(path))
+                {
+                    offer_setup(_app, path);
+                }
+            }
+        });
 }
 
 #[cfg(test)]
@@ -721,5 +951,37 @@ mod tests {
         assert!(is_installer(&setup));
         assert!(!is_installer(&script));
         assert!(!is_installer(&dir.path().join("missing.msi")));
+    }
+
+    #[test]
+    fn setup_comes_from_the_first_plain_argument() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("setup.msi"), b"").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), b"").unwrap();
+        let args = |rest: &[&str]| {
+            std::iter::once("UwUSweep")
+                .chain(rest.iter().copied())
+                .map(String::from)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            setup_arg(&args(&["--flag", "setup.msi"]), dir.path()),
+            Some(dir.path().join("setup.msi"))
+        );
+        let absolute = dir.path().join("setup.msi");
+        assert_eq!(
+            setup_arg(
+                &args(&[&absolute.to_string_lossy()]),
+                Path::new("/elsewhere")
+            ),
+            Some(absolute.clone())
+        );
+        let url = tauri::Url::from_file_path(&absolute).unwrap().to_string();
+        assert_eq!(
+            setup_arg(&args(&[&url]), dir.path()),
+            Some(absolute.clone())
+        );
+        assert_eq!(setup_arg(&args(&["notes.txt"]), dir.path()), None);
+        assert_eq!(setup_arg(&args(&[]), dir.path()), None);
     }
 }

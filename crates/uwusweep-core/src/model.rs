@@ -1,6 +1,6 @@
 //! The data UwUSweep shows and acts on. Everything here is serialised to the
 //! page as camelCase JSON, and the same shapes go into the helper's job file,
-//! the trash manifests and the saved traces.
+//! the trash manifests and the saved install watches.
 
 use std::path::PathBuf;
 
@@ -105,7 +105,7 @@ pub enum ScanLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Confidence {
-    /// Pre-selected: the name matches, or a trace recorded it.
+    /// Pre-selected: the name matches, or an install watch recorded it.
     High,
     /// Shown, not selected: only a part of the name matches.
     Medium,
@@ -134,7 +134,8 @@ pub struct Leftover {
     /// Bytes on disk, for files and folders.
     pub size: Option<u64>,
     pub confidence: Confidence,
-    /// Which search word matched, or `trace` — shown next to the item.
+    /// Which search word matched, or `trace` (from an install watch; the
+    /// code predates the rename and stays for saved data) — shown next to the item.
     pub reason: String,
     pub needs_admin: bool,
 }
@@ -228,15 +229,15 @@ pub struct TrashBatch {
     pub needs_admin: bool,
 }
 
-/// What an install trace recorded: everything that was new afterwards.
+/// What an install watch recorded: everything that was new afterwards.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Trace {
+pub struct InstallWatch {
     pub id: String,
     /// The name the user gave, or the app the install added.
     pub name: String,
     pub created: u64,
-    /// App ids that appeared in the app list during the trace.
+    /// App ids that appeared in the app list during the watch.
     pub app_ids: Vec<String>,
     pub items: Vec<Leftover>,
 }
