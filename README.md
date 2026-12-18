@@ -85,7 +85,7 @@ den Notizen aus `release-notes/` an, siehe
 | `apps/desktop`         | Die Tauri-2-App (React-Oberfläche + Rust-Hülle)                 |
 | `apps/setup`           | Installer und Deinstaller für alle drei Systeme                 |
 | `crates/uwusweep-core` | App-Listen, Reste-Suche, Quarantäne, Mitschreiben, Admin-Helfer |
-| `brand/`               | Nyu als Kehrschaufel: Icon, Symbol, Taskleisten-Icons           |
+| `brand/`               | Mülleimer-Sticker (App-Icons v2): Icon, Symbol, Taskleisten-Icon |
 | `scripts/`             | Setup, Icons, Release-Text, AUR-Paket                           |
 
 Mehr: [KONZEPT.md](KONZEPT.md) · [Roadmap](docs/roadmap.md) ·
