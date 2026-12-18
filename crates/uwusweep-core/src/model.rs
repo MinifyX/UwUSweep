@@ -161,6 +161,21 @@ pub enum AutostartPlace {
     Xdg,
     /// Linux `systemctl --user` unit.
     SystemdUser,
+    /// Windows service that starts with the system (not Windows' own).
+    Service,
+    /// Windows scheduled task with a logon or boot trigger (not Microsoft's).
+    ScheduledTask,
+}
+
+/// How much an entry slows down the start, high first in the list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Impact {
+    /// Also when the program is not found: nothing is loaded then.
+    #[default]
+    Low,
+    Medium,
+    High,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,6 +190,12 @@ pub struct AutostartEntry {
     pub location: String,
     pub enabled: bool,
     pub needs_admin: bool,
+    /// The program that starts (or the `.lnk`), for its icon. `None` when the
+    /// command names no file that exists.
+    #[serde(default)]
+    pub exe: Option<String>,
+    #[serde(default)]
+    pub impact: Impact,
 }
 
 /// One thing that was moved into the quarantine.

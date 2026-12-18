@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Proc;
 
 use super::macos_parse::{self as parse, LaunchJob};
+use crate::autostart::{bundle_name, finish};
 use crate::scan::Root;
 use crate::terms::Terms;
 use crate::{
@@ -192,20 +193,25 @@ pub fn autostart_list() -> Result<Vec<AutostartEntry>> {
         files.sort();
         for path in files {
             let Some(job) = read_job(&path) else { continue };
-            let name = job.label.clone().unwrap_or_else(|| file_stem(&path));
-            let off = disabled.get(&name).copied().unwrap_or(job.disabled);
+            let label = job.label.clone().unwrap_or_else(|| file_stem(&path));
+            let off = disabled.get(&label).copied().unwrap_or(job.disabled);
+            let exe = job.program.filter(|p| Path::new(p).is_file());
             out.push(AutostartEntry {
                 id: format!("{place:?}:{}", path.display()),
-                name,
+                // The app's name where the job belongs to one; the label
+                // stays visible in the plist path.
+                name: exe.as_deref().and_then(bundle_name).unwrap_or(label),
                 command: job.command,
                 place,
                 location: path.display().to_string(),
                 enabled: !off,
                 needs_admin: place == AutostartPlace::LaunchDaemon,
+                exe,
+                impact: Default::default(),
             });
         }
     }
-    Ok(out)
+    Ok(finish(out))
 }
 
 fn read_job(path: &Path) -> Option<LaunchJob> {
@@ -223,7 +229,7 @@ pub fn autostart_set(entry: &AutostartEntry, enabled: bool) -> Result<()> {
     let plist = Path::new(&entry.location);
     let label = read_job(plist)
         .and_then(|j| j.label)
-        .unwrap_or_else(|| entry.name.clone());
+        .unwrap_or_else(|| file_stem(plist));
     let dom = domain(entry.place);
     let target = format!("{dom}/{label}");
     let o = Proc::new("launchctl")

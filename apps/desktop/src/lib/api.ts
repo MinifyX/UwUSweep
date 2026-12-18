@@ -60,16 +60,28 @@ export type AutostartPlace =
   | 'launchAgentSystem'
   | 'launchDaemon'
   | 'xdg'
-  | 'systemdUser';
+  | 'systemdUser'
+  | 'service'
+  | 'scheduledTask';
+
+// --- Autostart (sweep-autostart) ---
+
+/** How much an entry slows down the start; the list comes high first. */
+export type AutostartImpact = 'high' | 'medium' | 'low';
 
 export type AutostartEntry = {
   id: string;
+  /** The program's name (macOS: the app's, else the job label). */
   name: string;
   command: string;
   place: AutostartPlace;
+  /** Path or registry location / task path, for the tech details. */
   location: string;
   enabled: boolean;
   needsAdmin: boolean;
+  /** The program file (or Windows `.lnk`) for the icon; null when not found. */
+  exe?: string | null;
+  impact: AutostartImpact;
 };
 
 export type QuarantineItem = {

@@ -17,6 +17,8 @@ const PLACES: Record<AutostartPlace, string> = {
   launchDaemon: N_('Launch Daemons'),
   xdg: N_('Autostart der Arbeitsumgebung'),
   systemdUser: N_('systemd (Benutzer)'),
+  service: N_('Dienste'),
+  scheduledTask: N_('Geplante Aufgaben'),
 };
 
 export function Autostart() {

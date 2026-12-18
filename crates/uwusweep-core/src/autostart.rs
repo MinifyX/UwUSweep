@@ -1,5 +1,91 @@
 //! Shared parsing for autostart entries: XDG `.desktop` files (also used for
-//! the Linux app list) and the override that switches one off or on.
+//! the Linux app list) and the override that switches one off or on; the
+//! startup impact guess and the list order for every system.
+
+use std::path::Path;
+
+use crate::{AutostartEntry, Impact};
+
+/// Bytes a program brings along from which its start counts as medium/high.
+const MEDIUM: u64 = 10_000_000;
+const HIGH: u64 = 100_000_000;
+
+/// Folders many programs share; there only the file itself counts.
+const SHARED_DIRS: &[&str] = &["bin", "sbin", "libexec", "system32", "syswow64", "windows"];
+
+pub fn impact_of(bytes: Option<u64>) -> Impact {
+    match bytes {
+        Some(b) if b >= HIGH => Impact::High,
+        Some(b) if b >= MEDIUM => Impact::Medium,
+        _ => Impact::Low,
+    }
+}
+
+/// What a program loads at its start, roughly: its `.app` bundle or its own
+/// folder (Electron and launcher-style apps keep the big part next to a small
+/// exe), else the file alone. `None` when it does not exist.
+// shortcut: a size guess, not a measurement like Task Manager's; use the
+// system's startup data where it can be read.
+pub fn program_weight(exe: &Path) -> Option<u64> {
+    let meta = std::fs::metadata(exe).ok()?;
+    let bundle = exe
+        .ancestors()
+        .find(|a| a.extension().is_some_and(|e| e.eq_ignore_ascii_case("app")));
+    let dir = match (bundle, exe.parent()) {
+        (Some(b), _) => b,
+        (None, Some(p))
+            if p.parent().is_some()
+                && !p.file_name().is_some_and(|n| {
+                    SHARED_DIRS.contains(&n.to_string_lossy().to_ascii_lowercase().as_str())
+                }) =>
+        {
+            p
+        }
+        _ => return Some(meta.len()),
+    };
+    // Stop as soon as it is clearly high, and after a bounded walk (a Steam
+    // folder with games below it).
+    let mut sum = 0u64;
+    for e in walkdir::WalkDir::new(dir)
+        .max_depth(4)
+        .into_iter()
+        .flatten()
+        .take(20_000)
+    {
+        sum += e
+            .metadata()
+            .map(|m| if m.is_file() { m.len() } else { 0 })
+            .unwrap_or(0);
+        if sum >= HIGH {
+            break;
+        }
+    }
+    Some(sum.max(meta.len()))
+}
+
+/// Fills in the impact from each program and sorts: high impact first, then
+/// by name.
+pub fn finish(mut entries: Vec<AutostartEntry>) -> Vec<AutostartEntry> {
+    for e in &mut entries {
+        e.impact = impact_of(e.exe.as_deref().and_then(|x| program_weight(Path::new(x))));
+    }
+    entries.sort_by(|a, b| {
+        b.impact
+            .cmp(&a.impact)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    entries
+}
+
+/// The `.app` bundle's name when the program lives in one:
+/// `/Applications/Some Tool.app/Contents/MacOS/x` → `Some Tool`.
+pub fn bundle_name(exe: &str) -> Option<String> {
+    Path::new(exe)
+        .ancestors()
+        .find(|a| a.extension().is_some_and(|e| e == "app"))
+        .and_then(|a| a.file_stem())
+        .map(|n| n.to_string_lossy().into_owned())
+}
 
 /// The keys of a `[Desktop Entry]` group that UwUSweep reads.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -67,13 +153,16 @@ pub fn exec_display(exec: &str) -> String {
         .join(" ")
 }
 
+/// The program from `Exec`: `env A=b /opt/x/bin/tool --flag` → `/opt/x/bin/tool`.
+pub fn exec_path(exec: &str) -> Option<&str> {
+    exec.split_whitespace()
+        .map(|t| t.trim_matches(['"', '\'']))
+        .find(|t| *t != "env" && !t.contains('=') && !t.starts_with('-'))
+}
+
 /// The program's file name from `Exec`: `env A=b /opt/x/bin/tool --flag` → `tool`.
 pub fn exec_program(exec: &str) -> Option<String> {
-    let prog = exec
-        .split_whitespace()
-        .map(|t| t.trim_matches(['"', '\'']))
-        .find(|t| *t != "env" && !t.contains('=') && !t.starts_with('-'))?;
-    let base = prog.rsplit('/').next()?;
+    let base = exec_path(exec)?.rsplit('/').next()?;
     (!base.is_empty()).then(|| base.to_string())
 }
 
@@ -148,6 +237,72 @@ mod tests {
         assert_eq!(exec_program(&exec).as_deref(), Some("some-tool"));
         assert!(parse_desktop("[Desktop Entry]\nHidden=true\n").hidden);
         assert!(parse_desktop("[Desktop Entry]\nName=x\n").is_active());
+    }
+
+    fn entry(name: &str, exe: Option<String>) -> AutostartEntry {
+        AutostartEntry {
+            id: name.into(),
+            name: name.into(),
+            command: String::new(),
+            place: crate::AutostartPlace::Xdg,
+            location: String::new(),
+            enabled: true,
+            needs_admin: false,
+            exe,
+            impact: Impact::High,
+        }
+    }
+
+    #[test]
+    fn impact_and_order() {
+        assert_eq!(impact_of(None), Impact::Low);
+        assert_eq!(impact_of(Some(MEDIUM)), Impact::Medium);
+        assert_eq!(impact_of(Some(HIGH + 1)), Impact::High);
+
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("tool");
+        std::fs::create_dir(&tool).unwrap();
+        let exe = tool.join("launcher");
+        std::fs::write(&exe, b"x").unwrap();
+        // The folder's other files count: a small launcher next to a big app.
+        std::fs::File::create(tool.join("big.pak"))
+            .unwrap()
+            .set_len(MEDIUM)
+            .unwrap();
+        assert!(program_weight(&exe).unwrap() >= MEDIUM);
+        // In a shared folder only the file itself counts.
+        let bin = dir.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        std::fs::write(bin.join("small"), b"xy").unwrap();
+        std::fs::File::create(bin.join("other"))
+            .unwrap()
+            .set_len(HIGH)
+            .unwrap();
+        assert_eq!(program_weight(&bin.join("small")), Some(2));
+        assert_eq!(program_weight(&dir.path().join("missing")), None);
+
+        let s = |p: &Path| Some(p.to_string_lossy().into_owned());
+        let list = finish(vec![
+            entry("b", s(&bin.join("small"))),
+            entry("gone", s(&dir.path().join("missing"))),
+            entry("Tool", s(&exe)),
+            entry("a", None),
+        ]);
+        let names: Vec<_> = list.iter().map(|e| (e.name.as_str(), e.impact)).collect();
+        assert_eq!(
+            names,
+            [
+                ("Tool", Impact::Medium),
+                ("a", Impact::Low),
+                ("b", Impact::Low),
+                ("gone", Impact::Low)
+            ]
+        );
+        assert_eq!(
+            bundle_name("/Applications/Some Tool.app/Contents/MacOS/x").as_deref(),
+            Some("Some Tool")
+        );
+        assert_eq!(bundle_name("/usr/bin/x"), None);
     }
 
     #[test]
