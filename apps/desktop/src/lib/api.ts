@@ -6,6 +6,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { locale } from './i18n';
 
 export type Command = { kind: 'line'; line: string } | { kind: 'argv'; argv: string[] };
@@ -89,13 +90,65 @@ export type QuarantineBatch = {
   needsAdmin: boolean;
 };
 
-export type Trace = {
+// --- Install watch -------------------------------------------------------
+// A setup opened through UwUSweep (Explorer's "Install with UwUSweep", Open
+// with, a file argument, a second start, a drop on the window, or
+// `api.watchPick`) is watched by itself: snapshot, the setup runs, snapshot
+// again once it has exited. Rust sends every change as `install-watch`.
+
+/** What an install watch recorded. Leftovers from it carry `reason: 'trace'`. */
+export type InstallWatch = {
   id: string;
+  /** The app the install added, else the setup's file name. */
   name: string;
+  /** Seconds since the epoch. */
   created: number;
   appIds: string[];
   items: Leftover[];
 };
+
+export type WatchStatus =
+  | { phase: 'idle' }
+  /** The snapshot before; the setup starts after it. */
+  | { phase: 'preparing'; setup: string }
+  /** `auto`: ends when the setup exits; otherwise the user ends it with `watchFinish`. */
+  | { phase: 'running'; setup: string; auto: boolean }
+  /** The snapshot after. */
+  | { phase: 'finishing'; setup: string }
+  | { phase: 'done'; watch: InstallWatch }
+  /** `error` is `'cancelled'` when the admin prompt was declined. */
+  | { phase: 'failed'; setup: string; error: string };
+
+export const watchApi = {
+  /** The current state, for a page that (re)loads while a watch runs. */
+  watchStatus: () => invoke<WatchStatus>('watch_status'),
+  /** File dialog, then starts the watch; `null` when the dialog was closed. */
+  watchPick: () => invoke<string | null>('watch_pick'),
+  /** Ends a running watch now (needed when `auto` is false). */
+  watchFinish: () => invoke<InstallWatch>('watch_finish'),
+  /** Drops the running watch or the last result; the setup keeps running. */
+  watchCancel: () => invoke<void>('watch_cancel'),
+  watchesList: () => invoke<InstallWatch[]>('watches_list'),
+  watchDelete: (id: string) => invoke<void>('watch_delete', { id }),
+  /** Every status change; call the returned function to stop listening. */
+  onInstallWatch: (handler: (status: WatchStatus) => void): Promise<UnlistenFn> =>
+    listen<WatchStatus>('install-watch', (event) => handler(event.payload)),
+};
+
+/** @deprecated 0.1's manual recording; goes with `views/Traces.tsx`. */
+export type Trace = InstallWatch;
+
+/** @deprecated Shims for `views/Traces.tsx` until the watch UI replaces it. */
+const traceShims = {
+  traceStart: () => Promise.resolve(),
+  traceFinish: (name: string) => (void name, watchApi.watchFinish()),
+  traceCancel: watchApi.watchCancel,
+  tracesList: watchApi.watchesList,
+  traceDelete: watchApi.watchDelete,
+  installPick: watchApi.watchPick,
+  installerOpen: (path: string) => (void path, Promise.resolve()),
+};
+// --- end install watch ---------------------------------------------------
 
 export type PlatformInfo = {
   os: 'windows' | 'macos' | 'linux';
@@ -130,13 +183,8 @@ export const api = {
   autostartList: () => invoke<AutostartEntry[]>('autostart_list'),
   autostartSet: (entry: AutostartEntry, enabled: boolean) =>
     invoke<void>('autostart_set', { entry, enabled }),
-  traceStart: () => invoke<void>('trace_start'),
-  traceFinish: (name: string) => invoke<Trace>('trace_finish', { name }),
-  traceCancel: () => invoke<void>('trace_cancel'),
-  tracesList: () => invoke<Trace[]>('traces_list'),
-  traceDelete: (id: string) => invoke<void>('trace_delete', { id }),
-  installPick: () => invoke<string | null>('install_pick'),
-  installerOpen: (path: string) => invoke<void>('installer_open', { path }),
+  ...watchApi,
+  ...traceShims,
   revealPath: (path: string) => invoke<void>('reveal_path', { path }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
   logDetail: (on: boolean) => invoke<void>('log_detail', { on }),

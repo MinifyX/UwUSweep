@@ -20,6 +20,15 @@
   "bundle": {
     "macOS": {
       "minimumSystemVersion": "11.0"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": ["pkg", "dmg"],
+        "name": "Installer",
+        "description": "Install with UwUSweep and watch what the setup adds",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
   }
 }
