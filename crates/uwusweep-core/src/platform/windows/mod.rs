@@ -3,6 +3,7 @@
 
 mod apps;
 mod autostart;
+mod icon;
 mod registry;
 mod secure;
 
@@ -36,6 +37,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 pub use apps::{list_apps, uninstall};
 pub use autostart::{autostart_list, autostart_set};
+pub use icon::{app_icon, convert_icon, program_icon};
 pub use registry::{registry_leftovers, registry_snapshot, restore_registry, trash_registry};
 pub use secure::{admin_trash_root, secure_dir};
 

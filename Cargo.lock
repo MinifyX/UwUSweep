@@ -4256,6 +4256,7 @@ dependencies = [
  "objc2",
  "objc2-foundation",
  "plist",
+ "png",
  "serde",
  "serde_json",
  "sha2",
