@@ -1,7 +1,7 @@
 //! macOS: `.app` bundles, the `~/Library` and `/Library` folders, launchd
 //! agents and daemons, and the admin prompt through `osascript`. There is no
 //! registry, and bundles have no uninstaller of their own: `uninstall` does
-//! nothing and the bundle is moved into the quarantine as a leftover.
+//! nothing and the bundle is moved into the trash as a leftover.
 
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::CString;
@@ -13,7 +13,7 @@ use super::macos_parse::{self as parse, LaunchJob};
 use crate::scan::Root;
 use crate::terms::Terms;
 use crate::{
-    App, AutostartEntry, AutostartPlace, Error, Leftover, QuarantineItem, Result, ScanLevel, Source,
+    App, AutostartEntry, AutostartPlace, Error, Leftover, Result, ScanLevel, Source, TrashItem,
 };
 
 fn home() -> PathBuf {
@@ -140,7 +140,7 @@ pub fn registry_leftovers(_terms: &Terms, _level: ScanLevel, _app: &App) -> Vec<
 
 pub fn uninstall(app: &App, _quiet: bool) -> Result<()> {
     match app.source {
-        // The bundle itself is the leftover the quarantine takes.
+        // The bundle itself is the leftover the trash takes.
         Source::MacApp { .. } => Ok(()),
         _ => Err(Error::Unsupported),
     }
@@ -252,11 +252,11 @@ pub fn create_restore_point(_description: &str) -> Result<()> {
     Err(Error::Unsupported)
 }
 
-pub fn quarantine_registry(_item: &Leftover, _dest: &Path) -> Result<()> {
+pub fn trash_registry(_item: &Leftover, _dest: &Path) -> Result<()> {
     Err(Error::Unsupported)
 }
 
-pub fn restore_registry(_item: &QuarantineItem, _src: &Path) -> Result<()> {
+pub fn restore_registry(_item: &TrashItem, _src: &Path) -> Result<()> {
     Err(Error::Unsupported)
 }
 
@@ -264,7 +264,8 @@ pub fn registry_snapshot() -> BTreeSet<String> {
     BTreeSet::new()
 }
 
-pub fn admin_quarantine_root() -> PathBuf {
+pub fn admin_trash_root() -> PathBuf {
+    // Named before the trash was: the helper's batches stay where they are.
     PathBuf::from("/Library/Application Support/UwUSweep/quarantine")
 }
 

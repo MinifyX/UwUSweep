@@ -1,9 +1,16 @@
-//! Moving leftovers aside instead of deleting them, and bringing them back.
+//! The Papierkorb: moving leftovers aside instead of deleting them, and
+//! bringing them back.
 //!
-//! Layout: `<root>/<id>/manifest.json`, the files under `files/<n>`, exported
-//! registry entries under `registry/<n>.json`. The manifest is written before
-//! the first move and after every item, so a crash never loses track of what
-//! was moved.
+//! Files and folders go to the system trash (Recycle Bin, macOS Trash,
+//! freedesktop Trash). What cannot go there (registry entries) is exported
+//! into UwUSweep's own small trash. Every sweep is a batch with a manifest
+//! that lists everything, wherever it went.
+//!
+//! Layout: `<root>/<id>/manifest.json`, exported registry entries under
+//! `registry/<n>.json`. Files moved by the elevated helper, and those from the
+//! old quarantine (0.1 betas), lie under `files/<n>`; files in the system trash
+//! have `stored` = [`SYSTEM`]. The manifest is written before the first move
+//! and after every item, so a crash never loses track of what was moved.
 
 use std::fs;
 use std::io::ErrorKind;
@@ -12,24 +19,45 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::scan::{is_protected, is_protected_key, is_under};
-use crate::{platform, Error, ItemKind, Leftover, QuarantineBatch, QuarantineItem, Result};
+use crate::{platform, Error, ItemKind, Leftover, Result, TrashBatch, TrashItem};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PutReport {
-    pub batch: Option<QuarantineBatch>,
+    pub batch: Option<TrashBatch>,
     pub failed: Vec<(String, String)>,
 }
 
-pub struct Quarantine {
+pub struct Trash {
     root: PathBuf,
     /// The elevated helper's own root in a system folder: ids start with
     /// `admin-`, and what was moved is readable by admins only.
     admin: bool,
+    /// Files go to the system trash. Not for the helper: root's trash is
+    /// out of the user's sight, and a restore with admin rights must never
+    /// take files from a place the user can change.
+    system: bool,
 }
 
-/// Batches in the elevated helper's root, see [`Quarantine::admin`].
+/// Batches in the elevated helper's root, see [`Trash::admin`].
 pub const ADMIN_PREFIX: &str = "admin-";
+
+/// [`TrashItem::stored`] of a file that went to the system trash.
+pub const SYSTEM: &str = "system";
+
+/// The user's trash folder below the app's data folder. The 0.1 betas called
+/// it `quarantine`; it is renamed once. Should that fail, the old folder stays
+/// in use, so nothing in it is lost.
+pub fn user_root(data: &Path) -> PathBuf {
+    let (old, new) = (data.join("quarantine"), data.join("trash"));
+    if new.symlink_metadata().is_err() && old.is_dir() {
+        if let Err(error) = fs::rename(&old, &new) {
+            tracing::warn!(%error, "moving the old quarantine folder");
+            return old;
+        }
+    }
+    new
+}
 
 /// Batch and trace ids: `[a-z0-9-]`, so they are always one plain path
 /// component.
@@ -75,21 +103,40 @@ fn is_file_kind(kind: ItemKind) -> bool {
     matches!(kind, ItemKind::File | ItemKind::Dir)
 }
 
-impl Quarantine {
+impl Trash {
+    /// The user's trash: files go to the system trash.
     pub fn new(root: PathBuf) -> Self {
-        Self { root, admin: false }
+        Self {
+            root,
+            admin: false,
+            system: true,
+        }
     }
 
-    /// The quarantine the elevated helper uses. Never the user's own: a
+    /// Like [`Trash::new`], but files are kept in the batch folder too.
+    #[cfg(test)]
+    pub(crate) fn internal(root: PathBuf) -> Self {
+        Self {
+            root,
+            admin: false,
+            system: false,
+        }
+    }
+
+    /// The trash the elevated helper uses. Never the user's own: a
     /// manifest or link there could be changed to send a restore or purge
     /// run with admin rights anywhere.
     pub fn admin() -> Result<Self> {
-        let root = platform::admin_quarantine_root();
+        let root = platform::admin_trash_root();
         if let Some(parent) = root.parent() {
             platform::secure_dir(parent, false)?;
         }
         platform::secure_dir(&root, false)?;
-        Ok(Self { root, admin: true })
+        Ok(Self {
+            root,
+            admin: true,
+            system: false,
+        })
     }
 
     /// `files/` and `registry/` of a batch.
@@ -108,7 +155,7 @@ impl Quarantine {
         Ok(self.root.join(id))
     }
 
-    fn read_manifest(dir: &Path) -> Result<QuarantineBatch> {
+    fn read_manifest(dir: &Path) -> Result<TrashBatch> {
         Ok(serde_json::from_slice(&fs::read(
             dir.join("manifest.json"),
         )?)?)
@@ -137,7 +184,7 @@ impl Quarantine {
                 }
             })
             .expect("endless ids")?;
-        let mut batch = QuarantineBatch {
+        let mut batch = TrashBatch {
             id,
             app_name: app_name.into(),
             created,
@@ -148,7 +195,7 @@ impl Quarantine {
         write_json_atomic(&manifest, &batch)?;
         let mut failed = Vec::new();
         for (n, item) in items.iter().enumerate() {
-            let stored = match self.put_one(&dir, n, item, &batch) {
+            let (stored, trashed) = match self.put_one(&dir, n, item, &batch) {
                 Ok(Some(stored)) => stored,
                 Ok(None) => continue,
                 Err(e) => {
@@ -156,11 +203,12 @@ impl Quarantine {
                     continue;
                 }
             };
-            batch.items.push(QuarantineItem {
+            batch.items.push(TrashItem {
                 kind: item.kind,
                 original: item.path.clone(),
                 value: item.value.clone(),
                 stored,
+                trashed,
                 size: item.size,
             });
             write_json_atomic(&manifest, &batch)?;
@@ -179,13 +227,14 @@ impl Quarantine {
     }
 
     /// Moves one item; `None` when it is inside a folder already moved.
+    /// Gives [`TrashItem::stored`] and [`TrashItem::trashed`].
     fn put_one(
         &self,
         dir: &Path,
         n: usize,
         item: &Leftover,
-        batch: &QuarantineBatch,
-    ) -> Result<Option<String>> {
+        batch: &TrashBatch,
+    ) -> Result<Option<(String, Option<String>)>> {
         if is_file_kind(item.kind) {
             let src = Path::new(&item.path);
             if protected(src) {
@@ -198,32 +247,38 @@ impl Quarantine {
             {
                 return Ok(None);
             }
-            // Never move the quarantine into itself.
+            // Never move the trash into itself.
             if is_under(&self.root.to_string_lossy(), &item.path) || self.root == src {
                 return Err(Error::Failed("protected location".into()));
+            }
+            if self.system {
+                if src.symlink_metadata().is_err() {
+                    return Err(Error::Failed("not found".into()));
+                }
+                return Ok(Some((SYSTEM.into(), system::put(src)?)));
             }
             self.content_dir(&dir.join("files"))?;
             let stored = format!("files/{n}");
             move_path(src, &dir.join(&stored))?;
-            Ok(Some(stored))
+            Ok(Some((stored, None)))
         } else {
             if item.kind == ItemKind::RegKey && is_protected_key(&item.path) {
                 return Err(Error::Failed("protected location".into()));
             }
             self.content_dir(&dir.join("registry"))?;
             let stored = format!("registry/{n}.json");
-            platform::quarantine_registry(item, &dir.join(&stored))?;
-            Ok(Some(stored))
+            platform::trash_registry(item, &dir.join(&stored))?;
+            Ok(Some((stored, None)))
         }
     }
 
-    pub fn list(&self) -> Result<Vec<QuarantineBatch>> {
+    pub fn list(&self) -> Result<Vec<TrashBatch>> {
         let entries = match fs::read_dir(&self.root) {
             Ok(e) => e,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e.into()),
         };
-        let mut out: Vec<QuarantineBatch> = entries
+        let mut out: Vec<TrashBatch> = entries
             .filter_map(|e| e.ok())
             .filter(|e| e.file_name().to_str().is_some_and(valid_id))
             .filter_map(|e| Self::read_manifest(&e.path()).ok())
@@ -240,7 +295,7 @@ impl Quarantine {
     pub fn restore_where(
         &self,
         id: &str,
-        allow: impl Fn(&QuarantineItem) -> bool,
+        allow: impl Fn(&TrashItem) -> bool,
     ) -> Result<Vec<(String, String)>> {
         let dir = self.batch_dir(id)?;
         let manifest = dir.join("manifest.json");
@@ -251,7 +306,7 @@ impl Quarantine {
             let result = if self.linked(id, &item) {
                 Err(Error::Failed("the batch folder contains a link".into()))
             } else if allow(&item) {
-                restore_one(&dir, &item)
+                restore_one(&dir, &item, batch.created)
             } else {
                 Err(Error::Failed("not restored with admin rights".into()))
             };
@@ -278,7 +333,10 @@ impl Quarantine {
 
     /// Does a link inside the batch (its folder, `files/`, `registry/`) lead
     /// the item's source elsewhere?
-    fn linked(&self, id: &str, item: &QuarantineItem) -> bool {
+    fn linked(&self, id: &str, item: &TrashItem) -> bool {
+        if item.stored == SYSTEM {
+            return false;
+        }
         let sub = if is_file_kind(item.kind) {
             "files"
         } else {
@@ -289,6 +347,8 @@ impl Quarantine {
         inside.is_none() || real(&self.root.join(id).join(sub)) != inside
     }
 
+    /// Forgets a batch and deletes what lies in its folder. Files in the
+    /// system trash stay there until the user empties it.
     pub fn purge(&self, id: &str) -> Result<()> {
         let dir = self.batch_dir(id)?;
         match fs::remove_dir_all(&dir) {
@@ -310,17 +370,18 @@ impl Quarantine {
     }
 }
 
-/// `stored` comes from a manifest on disk: only our own two shapes.
+/// `stored` comes from a manifest on disk: only our own shapes.
 fn valid_stored(stored: &str) -> bool {
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
-    stored.strip_prefix("files/").is_some_and(digits)
+    stored == SYSTEM
+        || stored.strip_prefix("files/").is_some_and(digits)
         || stored
             .strip_prefix("registry/")
             .and_then(|s| s.strip_suffix(".json"))
             .is_some_and(digits)
 }
 
-fn restore_one(dir: &Path, item: &QuarantineItem) -> Result<()> {
+fn restore_one(dir: &Path, item: &TrashItem, created: u64) -> Result<()> {
     if !valid_stored(&item.stored) {
         return Err(Error::Failed("invalid manifest entry".into()));
     }
@@ -343,7 +404,91 @@ fn restore_one(dir: &Path, item: &QuarantineItem) -> Result<()> {
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
     }
+    if item.stored == SYSTEM {
+        return system::restore(item, created);
+    }
     move_path(&src, dest)
+}
+
+/// The system trash. Windows and freedesktop can list it, so an item is
+/// found again by where it was and when it went; macOS cannot, so the place
+/// in the Trash is kept in the manifest.
+#[cfg(not(target_os = "macos"))]
+mod system {
+    use super::*;
+
+    fn failed(e: trash::Error) -> Error {
+        Error::Failed(e.to_string())
+    }
+
+    pub fn put(path: &Path) -> Result<Option<String>> {
+        trash::delete(path).map_err(failed)?;
+        Ok(None)
+    }
+
+    pub fn restore(item: &TrashItem, created: u64) -> Result<()> {
+        let original = Path::new(&item.original);
+        // The trash keeps the path with its folders resolved.
+        let real = real_path(original);
+        let found = trash::os_limited::list()
+            .map_err(failed)?
+            .into_iter()
+            // The deletion time has whole seconds, freedesktop's in local time.
+            .filter(|t| t.time_deleted.saturating_add(60) >= created as i64)
+            .filter(|t| {
+                let at = plain_path(t.original_path());
+                at == original || Some(&at) == real.as_ref()
+            })
+            // The first one after the batch began: a later sweep of the same
+            // path is a later batch's.
+            .min_by_key(|t| t.time_deleted)
+            .ok_or_else(|| Error::Failed("no longer in the system trash".into()))?;
+        trash::os_limited::restore_all([found]).map_err(failed)
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod system {
+    use super::*;
+    use objc2::rc::Retained;
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+
+    pub fn put(path: &Path) -> Result<Option<String>> {
+        let text = path
+            .to_str()
+            .ok_or_else(|| Error::Failed("path is not UTF-8".into()))?;
+        let url = NSURL::fileURLWithPath(&NSString::from_str(text));
+        let mut out: Option<Retained<NSURL>> = None;
+        NSFileManager::defaultManager()
+            .trashItemAtURL_resultingItemURL_error(&url, Some(&mut out))
+            .map_err(|e| Error::Failed(e.to_string()))?;
+        Ok(out.and_then(|url| url.path()).map(|p| p.to_string()))
+    }
+
+    pub fn restore(item: &TrashItem, _created: u64) -> Result<()> {
+        let trashed = item
+            .trashed
+            .as_deref()
+            .map(Path::new)
+            .ok_or_else(|| Error::Failed("no longer in the system trash".into()))?;
+        // From a manifest on disk: only straight out of a trash folder
+        // (`~/.Trash/x`, `/Volumes/…/.Trashes/<uid>/x`).
+        let real = real_path(trashed).filter(|r| {
+            let names: Vec<_> = r
+                .ancestors()
+                .skip(1)
+                .take(2)
+                .filter_map(|a| a.file_name())
+                .collect();
+            names.first().is_some_and(|n| *n == ".Trash")
+                || names.get(1).is_some_and(|n| *n == ".Trashes")
+        });
+        let real = real.ok_or_else(|| Error::Failed("invalid manifest entry".into()))?;
+        if real.symlink_metadata().is_err() {
+            return Err(Error::Failed("no longer in the system trash".into()));
+        }
+        move_path(&real, Path::new(&item.original))
+    }
 }
 
 /// [`is_protected`] for the path as it really is. Judging the real path
@@ -464,7 +609,7 @@ mod tests {
         fs::create_dir_all(data.join("App/sub")).unwrap();
         fs::write(data.join("App/sub/f"), "hello").unwrap();
         fs::write(data.join("app.conf"), "c").unwrap();
-        let q = Quarantine::new(tmp.path().join("quarantine"));
+        let q = Trash::internal(tmp.path().join("trash"));
         let items = [
             lo(&data.join("App"), ItemKind::Dir),
             lo(&data.join("App/sub/f"), ItemKind::File), // inside the folder: skipped, not failed
@@ -501,7 +646,7 @@ mod tests {
     #[test]
     fn nothing_moved_means_no_batch() {
         let tmp = tempfile::tempdir().unwrap();
-        let q = Quarantine::new(tmp.path().join("quarantine"));
+        let q = Trash::internal(tmp.path().join("trash"));
         let report = q
             .put("x", &[lo(&tmp.path().join("nope"), ItemKind::File)])
             .unwrap();
@@ -512,8 +657,8 @@ mod tests {
     #[test]
     fn purge_and_broken_manifests() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("quarantine");
-        let q = Quarantine::new(root.clone());
+        let root = tmp.path().join("trash");
+        let q = Trash::internal(root.clone());
         for (i, age) in [0u64, 40 * 86_400].iter().enumerate() {
             let f = tmp.path().join(format!("f{i}"));
             fs::write(&f, "x").unwrap();
@@ -522,7 +667,7 @@ mod tests {
                 .unwrap()
                 .batch
                 .unwrap();
-            let mut m = Quarantine::read_manifest(&root.join(&b.id)).unwrap();
+            let mut m = Trash::read_manifest(&root.join(&b.id)).unwrap();
             m.created -= age;
             write_json_atomic(&root.join(&b.id).join("manifest.json"), &m).unwrap();
         }
@@ -547,7 +692,7 @@ mod tests {
         // Spelled harmless, really /usr/share/applications.
         let sneaky = link.join("applications");
         assert!(!is_protected(&sneaky) && protected(&sneaky));
-        let q = Quarantine::new(tmp.path().join("quarantine"));
+        let q = Trash::internal(tmp.path().join("trash"));
         let report = q.put("x", &[lo(&sneaky, ItemKind::Dir)]).unwrap();
         assert!(report.batch.is_none() && report.failed.len() == 1);
         // A link itself is moved as a link.
@@ -561,7 +706,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let f = tmp.path().join("f");
         fs::write(&f, "x").unwrap();
-        let q = Quarantine::new(tmp.path().join("quarantine"));
+        let q = Trash::internal(tmp.path().join("trash"));
         let b = q
             .put("app", &[lo(&f, ItemKind::File)])
             .unwrap()
@@ -578,13 +723,13 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let f = tmp.path().join("f");
         fs::write(&f, "x").unwrap();
-        let q = Quarantine::new(tmp.path().join("quarantine"));
+        let q = Trash::internal(tmp.path().join("trash"));
         let b = q
             .put("app", &[lo(&f, ItemKind::File)])
             .unwrap()
             .batch
             .unwrap();
-        let files = tmp.path().join("quarantine").join(&b.id).join("files");
+        let files = tmp.path().join("trash").join(&b.id).join("files");
         let elsewhere = tmp.path().join("elsewhere");
         fs::rename(&files, &elsewhere).unwrap();
         std::os::unix::fs::symlink(&elsewhere, &files).unwrap();
@@ -598,5 +743,72 @@ mod tests {
         assert!(!valid_stored("files/../x") && !valid_stored("/etc/x") && !valid_stored("files/"));
         assert_eq!(slug("7-Zip 23.01 (x64)"), "7-zip-23-01-x64");
         assert_eq!(slug("…"), "item");
+    }
+
+    #[test]
+    fn old_quarantine_stays_restorable() {
+        let tmp = tempfile::tempdir().unwrap();
+        let data = tmp.path();
+        // A 0.1 beta batch: the file lies in the batch folder, and the
+        // manifest has no `trashed`.
+        let original = data.join("app.conf");
+        let batch = data.join("quarantine/1-app");
+        fs::create_dir_all(batch.join("files")).unwrap();
+        fs::write(batch.join("files/0"), "c").unwrap();
+        let manifest = format!(
+            r#"{{"id":"1-app","appName":"App","created":1,"needsAdmin":false,
+            "items":[{{"kind":"file","original":{:?},"value":null,"stored":"files/0","size":1}}]}}"#,
+            original.to_string_lossy()
+        );
+        fs::write(batch.join("manifest.json"), manifest).unwrap();
+        let root = user_root(data);
+        assert_eq!(root, data.join("trash"));
+        assert!(
+            !data.join("quarantine").exists(),
+            "{:?}",
+            fs::read_dir(data)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect::<Vec<_>>()
+        );
+        assert_eq!(user_root(data), root, "only once");
+        let t = Trash::new(root);
+        assert_eq!(t.list().unwrap()[0].items[0].stored, "files/0");
+        assert!(t.restore("1-app").unwrap().is_empty());
+        assert_eq!(fs::read_to_string(&original).unwrap(), "c");
+    }
+
+    /// The real system trash: the user's on Windows and macOS, a
+    /// `.Trash-<uid>` next to the temp folder or the home one on Linux.
+    #[test]
+    fn files_go_to_the_system_trash_and_back() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("App");
+        fs::create_dir(&dir).unwrap();
+        fs::write(dir.join("f"), "hello").unwrap();
+        let t = Trash::new(tmp.path().join("trash"));
+        let report = t.put("App", &[lo(&dir, ItemKind::Dir)]).unwrap();
+        assert!(report.failed.is_empty(), "{:?}", report.failed);
+        let batch = report.batch.unwrap();
+        assert_eq!(batch.items[0].stored, SYSTEM);
+        assert!(!dir.exists());
+        // The batch folder holds only the manifest.
+        assert_eq!(
+            fs::read_dir(tmp.path().join("trash").join(&batch.id))
+                .unwrap()
+                .count(),
+            1
+        );
+        let failed = t.restore(&batch.id).unwrap();
+        assert!(failed.is_empty(), "{failed:?}");
+        assert_eq!(fs::read_to_string(dir.join("f")).unwrap(), "hello");
+        assert!(t.list().unwrap().is_empty());
+        // Gone from the trash: restoring a stale record says so.
+        let stale = TrashItem {
+            stored: SYSTEM.into(),
+            ..batch.items[0].clone()
+        };
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(restore_one(tmp.path(), &stale, crate::now() + 3600).is_err());
     }
 }

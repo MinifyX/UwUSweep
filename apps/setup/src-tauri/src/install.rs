@@ -52,7 +52,7 @@ pub struct Layout {
     pub default_dir: PathBuf,
     pub start_menu: PathBuf,
     pub desktop: PathBuf,
-    /// The settings, the quarantine and the install traces.
+    /// The settings, the trash and the install traces.
     pub roaming_data: PathBuf,
     /// WebView2's own data, and whatever the app keeps that needn't roam.
     pub local_data: PathBuf,

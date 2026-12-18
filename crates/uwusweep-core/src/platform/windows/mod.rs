@@ -36,8 +36,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
 
 pub use apps::{list_apps, uninstall};
 pub use autostart::{autostart_list, autostart_set};
-pub use registry::{quarantine_registry, registry_leftovers, registry_snapshot, restore_registry};
-pub use secure::{admin_quarantine_root, secure_dir};
+pub use registry::{registry_leftovers, registry_snapshot, restore_registry, trash_registry};
+pub use secure::{admin_trash_root, secure_dir};
 
 use super::windows_parse as wp;
 use crate::scan::Root;

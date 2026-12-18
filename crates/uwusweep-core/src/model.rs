@@ -1,6 +1,6 @@
 //! The data UwUSweep shows and acts on. Everything here is serialised to the
 //! page as camelCase JSON, and the same shapes go into the helper's job file,
-//! the quarantine manifests and the saved traces.
+//! the trash manifests and the saved traces.
 
 use std::path::PathBuf;
 
@@ -177,28 +177,32 @@ pub struct AutostartEntry {
     pub needs_admin: bool,
 }
 
-/// One thing that was moved into the quarantine.
+/// One thing that was moved into the trash.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuarantineItem {
+pub struct TrashItem {
     pub kind: ItemKind,
     /// Where it was, as in [`Leftover::path`].
     pub original: String,
     pub value: Option<String>,
-    /// Its name inside the batch folder (`files/0`, `registry/3.json`…).
+    /// Its name inside the batch folder (`files/0`, `registry/3.json`…), or
+    /// [`crate::trash::SYSTEM`] for a file in the system trash.
     pub stored: String,
+    /// macOS: where in the system Trash it lies now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trashed: Option<String>,
     pub size: Option<u64>,
 }
 
 /// One "sweep": everything removed for one app at one time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuarantineBatch {
+pub struct TrashBatch {
     pub id: String,
     pub app_name: String,
     /// Seconds since the Unix epoch.
     pub created: u64,
-    pub items: Vec<QuarantineItem>,
+    pub items: Vec<TrashItem>,
     /// The batch was made by the elevated helper; restoring it needs it too.
     pub needs_admin: bool,
 }

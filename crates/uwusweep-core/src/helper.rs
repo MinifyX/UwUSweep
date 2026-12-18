@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::quarantine::{valid_id, PutReport, Quarantine};
+use crate::trash::{valid_id, PutReport, Trash};
 use crate::{platform, App, AutostartEntry, Error, Leftover, Result};
 
 pub const HELPER_FLAG: &str = "--uwusweep-helper";
@@ -21,11 +21,11 @@ pub const HELPER_FLAG: &str = "--uwusweep-helper";
 pub enum Op {
     #[serde(rename_all = "camelCase")]
     Uninstall { app: App, quiet: bool },
-    /// Quarantine, Restore and Purge always use [`Quarantine::admin`]: the
+    /// Trash, Restore and Purge always use [`Trash::admin`]: the
     /// job names no folder, so it cannot point the helper at one the user
     /// can change.
     #[serde(rename_all = "camelCase")]
-    Quarantine {
+    Trash {
         app_name: String,
         items: Vec<Leftover>,
     },
@@ -66,25 +66,25 @@ fn ok(report: Option<PutReport>, failed: Vec<(String, String)>) -> Outcome {
     Outcome::Ok { report, failed }
 }
 
-fn try_op(op: &Op, quarantine: impl Fn() -> Result<Quarantine>) -> Result<Outcome> {
+fn try_op(op: &Op, trash: impl Fn() -> Result<Trash>) -> Result<Outcome> {
     Ok(match op {
         Op::Uninstall { app, quiet } => {
             platform::uninstall(app, *quiet)?;
             ok(None, vec![])
         }
-        // Quarantine::put itself refuses protected paths and keys.
-        Op::Quarantine { app_name, items } => {
-            let report = quarantine()?.put(app_name, items)?;
+        // Trash::put itself refuses protected paths and keys.
+        Op::Trash { app_name, items } => {
+            let report = trash()?.put(app_name, items)?;
             let failed = report.failed.clone();
             ok(Some(report), failed)
         }
         Op::Restore { id } => {
             check_id(id)?;
-            ok(None, quarantine()?.restore(id)?)
+            ok(None, trash()?.restore(id)?)
         }
         Op::Purge { id } => {
             check_id(id)?;
-            quarantine()?.purge(id)?;
+            trash()?.purge(id)?;
             ok(None, vec![])
         }
         // Only the id is taken from the job: the place and file come from the
@@ -106,7 +106,7 @@ fn try_op(op: &Op, quarantine: impl Fn() -> Result<Quarantine>) -> Result<Outcom
 
 /// In-process, without elevation.
 pub fn run_op(op: &Op) -> Outcome {
-    try_op(op, Quarantine::admin).unwrap_or_else(|e| Outcome::Err {
+    try_op(op, Trash::admin).unwrap_or_else(|e| Outcome::Err {
         message: e.to_string(),
     })
 }
@@ -206,20 +206,20 @@ mod tests {
 
     fn setup() -> (tempfile::TempDir, PathBuf, PathBuf) {
         let tmp = tempfile::tempdir().unwrap();
-        let root = tmp.path().join("quarantine");
+        let root = tmp.path().join("trash");
         let file = tmp.path().join("leftover.conf");
         fs::write(&file, "x").unwrap();
         (tmp, root, file)
     }
 
     fn run_in(root: &Path, op: &Op) -> Outcome {
-        try_op(op, || Ok(Quarantine::new(root.to_path_buf()))).unwrap_or_else(|e| Outcome::Err {
+        try_op(op, || Ok(Trash::internal(root.to_path_buf()))).unwrap_or_else(|e| Outcome::Err {
             message: e.to_string(),
         })
     }
 
-    fn quarantine_op(file: &Path) -> Op {
-        Op::Quarantine {
+    fn trash_op(file: &Path) -> Op {
+        Op::Trash {
             app_name: "App".into(),
             items: vec![Leftover {
                 kind: ItemKind::File,
@@ -234,12 +234,12 @@ mod tests {
     }
 
     #[test]
-    fn quarantine_and_restore_in_process() {
+    fn trash_and_restore_in_process() {
         let (_tmp, root, file) = setup();
         let Outcome::Ok {
             report: Some(report),
             failed,
-        } = run_in(&root, &quarantine_op(&file))
+        } = run_in(&root, &trash_op(&file))
         else {
             panic!()
         };
@@ -262,7 +262,7 @@ mod tests {
         // An old-style job with its own root is not a valid job any more.
         let old = format!(
             r#"[{{"op":"purge","root":{:?},"id":"x"}}]"#,
-            tmp.path().join("quarantine")
+            tmp.path().join("trash")
         );
         assert!(serde_json::from_str::<Vec<Op>>(&old)
             .is_ok_and(|ops| ops == [Op::Purge { id: "x".into() }]));
@@ -276,7 +276,7 @@ mod tests {
     #[test]
     fn helper_checks_the_hash() {
         let tmp = tempfile::tempdir().unwrap();
-        // Refused before any quarantine is opened, so no system folder is
+        // Refused before any trash is opened, so no system folder is
         // touched; enough to see the job ran and its outcome came back.
         let bytes = serde_json::to_vec(&[Op::Purge { id: "../..".into() }]).unwrap();
         let job = tmp.path().join("job.json");

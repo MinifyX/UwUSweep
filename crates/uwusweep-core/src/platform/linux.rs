@@ -13,8 +13,8 @@ use crate::autostart::{exec_display, exec_program, parse_desktop, write_override
 use crate::scan::{home_dir, Root};
 use crate::terms::Terms;
 use crate::{
-    App, AutostartEntry, AutostartPlace, Command, Error, Leftover, PackageManager, QuarantineItem,
-    Result, ScanLevel, Source,
+    App, AutostartEntry, AutostartPlace, Command, Error, Leftover, PackageManager, Result,
+    ScanLevel, Source, TrashItem,
 };
 
 fn home() -> PathBuf {
@@ -632,11 +632,11 @@ pub fn registry_leftovers(_terms: &Terms, _level: ScanLevel, _app: &App) -> Vec<
     Vec::new()
 }
 
-pub fn quarantine_registry(_item: &Leftover, _dest: &Path) -> Result<()> {
+pub fn trash_registry(_item: &Leftover, _dest: &Path) -> Result<()> {
     Err(Error::Unsupported)
 }
 
-pub fn restore_registry(_item: &QuarantineItem, _src: &Path) -> Result<()> {
+pub fn restore_registry(_item: &TrashItem, _src: &Path) -> Result<()> {
     Err(Error::Unsupported)
 }
 
@@ -822,7 +822,8 @@ pub fn autostart_set(entry: &AutostartEntry, enabled: bool) -> Result<()> {
 
 // --------------------------------------------------------------- elevation
 
-pub fn admin_quarantine_root() -> PathBuf {
+pub fn admin_trash_root() -> PathBuf {
+    // Named before the trash was: the helper's batches stay where they are.
     PathBuf::from("/var/lib/uwusweep/quarantine")
 }
 

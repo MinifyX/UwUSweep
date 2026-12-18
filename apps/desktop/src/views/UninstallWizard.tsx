@@ -118,7 +118,7 @@ export function UninstallWizard({
     const items = found.filter((item) => chosen.has(key(item)));
     setStep({ kind: 'sweeping' });
     try {
-      const report = await api.quarantinePut(app.name, items);
+      const report = await api.trashPut(app.name, items);
       setStep({ kind: 'done', report, restored: false });
     } catch (error) {
       setStep({ kind: 'failed', message: errorText(error) });
@@ -130,7 +130,7 @@ export function UninstallWizard({
     const failed: Failure[] = [];
     for (const batch of report.batches) {
       try {
-        failed.push(...(await api.quarantineRestore(batch.id)));
+        failed.push(...(await api.trashRestore(batch.id)));
       } catch (error) {
         failed.push([batch.appName, errorText(error)]);
       }

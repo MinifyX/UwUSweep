@@ -72,23 +72,6 @@ export type AutostartEntry = {
   needsAdmin: boolean;
 };
 
-export type QuarantineItem = {
-  kind: ItemKind;
-  original: string;
-  value?: string | null;
-  stored: string;
-  size?: number | null;
-};
-
-export type QuarantineBatch = {
-  id: string;
-  appName: string;
-  /** Seconds since the epoch. */
-  created: number;
-  items: QuarantineItem[];
-  needsAdmin: boolean;
-};
-
 export type Trace = {
   id: string;
   name: string;
@@ -107,9 +90,45 @@ export type PlatformInfo = {
 /** Path and why it failed. */
 export type Failure = [string, string];
 
-export type SweepReport = { batches: QuarantineBatch[]; failed: Failure[] };
+// --- Papierkorb (trash) ---
+
+/** Files go to the system trash (`stored` = 'system'); registry entries to UwUSweep's own. */
+export type TrashItem = {
+  kind: ItemKind;
+  original: string;
+  value?: string | null;
+  /** `files/0`, `registry/3.json` inside the batch folder, or 'system'. */
+  stored: string;
+  /** macOS: where in the Trash it lies now. */
+  trashed?: string | null;
+  size?: number | null;
+};
+
+export type TrashBatch = {
+  id: string;
+  appName: string;
+  /** Seconds since the epoch. */
+  created: number;
+  items: TrashItem[];
+  needsAdmin: boolean;
+};
+
+export type SweepReport = { batches: TrashBatch[]; failed: Failure[] };
+
+export const trashApi = {
+  trashPut: (appName: string, items: Leftover[]) =>
+    invoke<SweepReport>('trash_put', { appName, items }),
+  trashList: () => invoke<TrashBatch[]>('trash_list'),
+  trashRestore: (id: string) => invoke<Failure[]>('trash_restore', { id }),
+  trashPurge: (id: string) => invoke<void>('trash_purge', { id }),
+  trashCleanup: (days: number) => invoke<number>('trash_cleanup', { days }),
+  trashReveal: (id: string) => invoke<void>('trash_reveal', { id }),
+};
+
+// --- end Papierkorb ---
 
 export const api = {
+  ...trashApi,
   platformInfo: () => invoke<PlatformInfo>('platform_info'),
   appsList: () => invoke<App[]>('apps_list'),
   leftoversScan: (appId: string, level: ScanLevel) =>
@@ -120,13 +139,6 @@ export const api = {
       quiet,
       restorePoint,
     }),
-  quarantinePut: (appName: string, items: Leftover[]) =>
-    invoke<SweepReport>('quarantine_put', { appName, items }),
-  quarantineList: () => invoke<QuarantineBatch[]>('quarantine_list'),
-  quarantineRestore: (id: string) => invoke<Failure[]>('quarantine_restore', { id }),
-  quarantinePurge: (id: string) => invoke<void>('quarantine_purge', { id }),
-  quarantineCleanup: (days: number) => invoke<number>('quarantine_cleanup', { days }),
-  quarantineReveal: (id: string) => invoke<void>('quarantine_reveal', { id }),
   autostartList: () => invoke<AutostartEntry[]>('autostart_list'),
   autostartSet: (entry: AutostartEntry, enabled: boolean) =>
     invoke<void>('autostart_set', { entry, enabled }),

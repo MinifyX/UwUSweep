@@ -56,7 +56,7 @@
     "copyright": "GPL-3.0-only",
     "license": "GPL-3.0-only",
     "shortDescription": "Uninstall programs and sweep up what they leave behind",
-    "longDescription": "Uninstall programs and sweep up what they leave behind: UwUSweep runs a program's own uninstaller, then finds the files, folders and registry entries it left, and moves them into a quarantine you can undo with one click. It can also record an installation, so a later uninstall knows exactly what belongs to it, and turn autostart entries on and off.",
+    "longDescription": "Uninstall programs and sweep up what they leave behind: UwUSweep runs a program's own uninstaller, then finds the files, folders and registry entries it left, and moves them to the trash, where one click brings them back. It can also record an installation, so a later uninstall knows exactly what belongs to it, and turn autostart entries on and off.",
     "linux": {
       "deb": {
         "desktopTemplate": "linux/uwusweep.desktop",

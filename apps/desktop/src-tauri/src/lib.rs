@@ -1,5 +1,5 @@
 //! UwUSweep's shell: hands the page the core's app list, leftover search,
-//! quarantine, install traces and autostart list as commands, and starts the
+//! trash, install traces and autostart list as commands, and starts the
 //! elevated helper (this same binary) when a step needs admin rights.
 
 mod log;
@@ -12,11 +12,11 @@ use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 use uwusweep_core::helper::{self, Op, Outcome};
-use uwusweep_core::quarantine::{real_path, valid_id, PutReport, Quarantine, ADMIN_PREFIX};
 use uwusweep_core::snapshot::{self, Snapshot, Traces};
+use uwusweep_core::trash::{self, real_path, valid_id, PutReport, Trash, ADMIN_PREFIX};
 use uwusweep_core::{
-    platform, scan, App, AutostartEntry, ItemKind, Leftover, QuarantineBatch, QuarantineItem,
-    ScanLevel, Source, Trace,
+    platform, scan, App, AutostartEntry, ItemKind, Leftover, ScanLevel, Source, Trace, TrashBatch,
+    TrashItem,
 };
 
 /// What a picked installer may be; anything else is not started.
@@ -38,7 +38,7 @@ struct AppState {
     elevated: bool,
     /// The last app list, so the page can name an app by its id.
     apps: Mutex<Vec<App>>,
-    /// The last leftover search. Only these items may go into the quarantine,
+    /// The last leftover search. Only these items may go into the trash,
     /// with the flags the search gave them, whatever the page sends.
     scanned: Mutex<Vec<Leftover>>,
     /// The snapshot of a running install trace.
@@ -49,27 +49,27 @@ struct AppState {
 }
 
 impl AppState {
-    fn quarantine_root(&self) -> PathBuf {
-        self.data.join("quarantine")
+    fn trash_root(&self) -> PathBuf {
+        trash::user_root(&self.data)
     }
 
-    fn quarantine(&self) -> Quarantine {
-        Quarantine::new(self.quarantine_root())
+    fn trash(&self) -> Trash {
+        Trash::new(self.trash_root())
     }
 
-    /// The user's own quarantine for a restore or purge. Elevated, only
+    /// The user's own trash for a restore or purge. Elevated, only
     /// where it really is: a link to it could lead the admin elsewhere.
-    fn own_quarantine(&self) -> Result<Quarantine> {
-        let root = self.quarantine_root();
+    fn own_trash(&self) -> Result<Trash> {
+        let root = self.trash_root();
         if self.elevated && root.exists() {
             let real = std::fs::canonicalize(&root).map_err(text)?;
             let real = real.to_string_lossy();
             let real = real.strip_prefix(r"\\?\").unwrap_or(&real);
             if !real.eq_ignore_ascii_case(&root.to_string_lossy()) {
-                return Err("the quarantine folder is a link".into());
+                return Err("the trash folder is a link".into());
             }
         }
-        Ok(Quarantine::new(root))
+        Ok(Trash::new(root))
     }
 
     fn traces(&self) -> Traces {
@@ -242,7 +242,7 @@ async fn uninstall_start(
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SweepReport {
-    batches: Vec<QuarantineBatch>,
+    batches: Vec<TrashBatch>,
     failed: Vec<(String, String)>,
 }
 
@@ -251,7 +251,7 @@ fn same_item(a: &Leftover, b: &Leftover) -> bool {
 }
 
 #[tauri::command]
-async fn quarantine_put(
+async fn trash_put(
     app: tauri::AppHandle,
     app_name: String,
     items: Vec<Leftover>,
@@ -267,7 +267,7 @@ async fn quarantine_put(
                     Some(known) if scan::is_protected_item(known) => {
                         failed.push((known.path.clone(), "protected".into()))
                     }
-                    // Elevated, everything goes to the admins' quarantine:
+                    // Elevated, everything goes to the admins' trash:
                     // the user's own is theirs to change.
                     Some(known) if known.needs_admin || state.elevated => admin.push(known.clone()),
                     Some(known) => own.push(known.clone()),
@@ -277,12 +277,12 @@ async fn quarantine_put(
         }
         let mut batches = Vec::new();
         if !own.is_empty() {
-            let report = state.quarantine().put(&app_name, &own).map_err(text)?;
+            let report = state.trash().put(&app_name, &own).map_err(text)?;
             batches.extend(report.batch);
             failed.extend(report.failed);
         }
         if !admin.is_empty() {
-            let op = Op::Quarantine {
+            let op = Op::Trash {
                 app_name,
                 items: admin.clone(),
             };
@@ -316,20 +316,20 @@ fn is_admin_batch(id: &str) -> Result<bool> {
     Ok(id.starts_with(ADMIN_PREFIX))
 }
 
-/// Both quarantines: the user's own and the elevated helper's, which users
+/// Both trashes: the user's own and the elevated helper's, which users
 /// may read but not change.
 #[tauri::command]
-async fn quarantine_list(app: tauri::AppHandle) -> Result<Vec<QuarantineBatch>> {
+async fn trash_list(app: tauri::AppHandle) -> Result<Vec<TrashBatch>> {
     blocking(move || {
-        let mut batches = state(&app).quarantine().list().map_err(text)?;
+        let mut batches = state(&app).trash().list().map_err(text)?;
         batches.retain(|batch| !batch.id.starts_with(ADMIN_PREFIX));
-        let admin = Quarantine::new(platform::admin_quarantine_root())
+        let admin = Trash::new(platform::admin_trash_root())
             .list()
             .unwrap_or_else(|error| {
-                tracing::warn!(%error, "admin quarantine");
+                tracing::warn!(%error, "admin trash");
                 Vec::new()
             });
-        batches.extend(admin.into_iter().map(|batch| QuarantineBatch {
+        batches.extend(admin.into_iter().map(|batch| TrashBatch {
             needs_admin: true,
             ..batch
         }));
@@ -339,9 +339,9 @@ async fn quarantine_list(app: tauri::AppHandle) -> Result<Vec<QuarantineBatch>> 
     .await
 }
 
-/// Elevated, a restore from the user's own quarantine only goes back into
+/// Elevated, a restore from the user's own trash only goes back into
 /// their home and `HKCU`: its manifest is theirs to change.
-fn own_place(item: &QuarantineItem, home: Option<&Path>) -> bool {
+fn own_place(item: &TrashItem, home: Option<&Path>) -> bool {
     match item.kind {
         ItemKind::File | ItemKind::Dir => home.is_some_and(|home| {
             real_path(Path::new(&item.original)).is_some_and(|real| {
@@ -356,7 +356,7 @@ fn own_place(item: &QuarantineItem, home: Option<&Path>) -> bool {
 }
 
 #[tauri::command]
-async fn quarantine_restore(app: tauri::AppHandle, id: String) -> Result<Vec<(String, String)>> {
+async fn trash_restore(app: tauri::AppHandle, id: String) -> Result<Vec<(String, String)>> {
     blocking(move || {
         let state = state(&app);
         if is_admin_batch(&id)? {
@@ -364,24 +364,24 @@ async fn quarantine_restore(app: tauri::AppHandle, id: String) -> Result<Vec<(St
         } else if state.elevated {
             let home = scan::home_dir().and_then(|home| real_path(&home));
             state
-                .own_quarantine()?
+                .own_trash()?
                 .restore_where(&id, |item| own_place(item, home.as_deref()))
                 .map_err(text)
         } else {
-            state.quarantine().restore(&id).map_err(text)
+            state.trash().restore(&id).map_err(text)
         }
     })
     .await
 }
 
 #[tauri::command]
-async fn quarantine_purge(app: tauri::AppHandle, id: String) -> Result<()> {
+async fn trash_purge(app: tauri::AppHandle, id: String) -> Result<()> {
     blocking(move || {
         let state = state(&app);
         if is_admin_batch(&id)? {
             state.as_admin(Op::Purge { id }).map(drop)
         } else {
-            state.own_quarantine()?.purge(&id).map_err(text)
+            state.own_trash()?.purge(&id).map_err(text)
         }
     })
     .await
@@ -391,15 +391,15 @@ async fn quarantine_purge(app: tauri::AppHandle, id: String) -> Result<()> {
 /// batches only expire here when the app runs with admin rights; otherwise
 /// the user purges them by hand.
 #[tauri::command]
-async fn quarantine_cleanup(app: tauri::AppHandle, days: u64) -> Result<usize> {
+async fn trash_cleanup(app: tauri::AppHandle, days: u64) -> Result<usize> {
     blocking(move || {
         let state = state(&app);
         let mut n = state
-            .own_quarantine()?
+            .own_trash()?
             .purge_older_than(days.max(1))
             .map_err(text)?;
         if state.elevated {
-            n += Quarantine::admin()
+            n += Trash::admin()
                 .and_then(|q| q.purge_older_than(days.max(1)))
                 .map_err(text)?;
         }
@@ -410,11 +410,11 @@ async fn quarantine_cleanup(app: tauri::AppHandle, days: u64) -> Result<usize> {
 
 /// Shows a batch's folder in the file manager.
 #[tauri::command]
-fn quarantine_reveal(app: tauri::AppHandle, id: String) -> Result<()> {
+fn trash_reveal(app: tauri::AppHandle, id: String) -> Result<()> {
     let root = if is_admin_batch(&id)? {
-        platform::admin_quarantine_root()
+        platform::admin_trash_root()
     } else {
-        state(&app).quarantine_root()
+        state(&app).trash_root()
     };
     let dir = root.join(id);
     app.opener().reveal_item_in_dir(dir).map_err(text)
@@ -598,12 +598,12 @@ pub fn run() {
             apps_list,
             leftovers_scan,
             uninstall_start,
-            quarantine_put,
-            quarantine_list,
-            quarantine_restore,
-            quarantine_purge,
-            quarantine_cleanup,
-            quarantine_reveal,
+            trash_put,
+            trash_list,
+            trash_restore,
+            trash_purge,
+            trash_cleanup,
+            trash_reveal,
             autostart_list,
             autostart_set,
             trace_start,
@@ -649,12 +649,13 @@ mod tests {
     }
 
     #[test]
-    fn elevated_restores_from_the_own_quarantine_stay_at_home() {
-        let item = |kind, original: &str| QuarantineItem {
+    fn elevated_restores_from_the_own_trash_stay_at_home() {
+        let item = |kind, original: &str| TrashItem {
             kind,
             original: original.into(),
             value: None,
             stored: "files/0".into(),
+            trashed: None,
             size: None,
         };
         // A real folder: `/home` itself is a link on macOS.
