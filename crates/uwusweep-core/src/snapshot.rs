@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
-use crate::quarantine::{valid_id, write_json_atomic};
 use crate::scan::{home_dir, is_under, skip_in_root};
+use crate::trash::{valid_id, write_json_atomic};
 use crate::{platform, Confidence, Error, ItemKind, Leftover, Result, ScanLevel, Trace};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

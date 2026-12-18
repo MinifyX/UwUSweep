@@ -657,7 +657,7 @@ pub fn split_reg_path(path: &str) -> Option<(&str, &str)> {
         .then_some((hive, rest))
 }
 
-/// A key may only be quarantined when it is deep enough and its own name is
+/// A key may only be trashed when it is deep enough and its own name is
 /// not a system one, whatever the page sent.
 pub fn removable_key(path: &str) -> bool {
     match split_reg_path(path) {
@@ -671,7 +671,7 @@ pub fn removable_key(path: &str) -> bool {
     }
 }
 
-/// A registry key as it is stored in the quarantine.
+/// A registry key as it is stored in the trash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportKey {

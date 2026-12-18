@@ -9,7 +9,7 @@ import {
   formatDate,
   isCancelled,
   sum,
-  type QuarantineBatch,
+  type TrashBatch,
 } from '../lib/api';
 import { t } from '../lib/i18n';
 import { useSettings } from '../lib/settings';
@@ -20,15 +20,15 @@ const DAY = 86_400;
 
 export function Quarantine() {
   const settings = useSettings();
-  const [batches, setBatches] = useState<QuarantineBatch[] | null>(null);
+  const [batches, setBatches] = useState<TrashBatch[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [purging, setPurging] = useState<QuarantineBatch | null>(null);
+  const [purging, setPurging] = useState<TrashBatch | null>(null);
 
   const load = useCallback(() => {
     setError(null);
     api
-      .quarantineList()
+      .trashList()
       .then(setBatches)
       .catch((err) => {
         setBatches((old) => old ?? []);
@@ -42,10 +42,10 @@ export function Quarantine() {
     else toasts.show(t('Das ging nicht.'), { tone: 'error', detail: errorText(err) });
   };
 
-  const restore = async (batch: QuarantineBatch) => {
+  const restore = async (batch: TrashBatch) => {
     setBusy(batch.id);
     try {
-      const failed = await api.quarantineRestore(batch.id);
+      const failed = await api.trashRestore(batch.id);
       if (failed.length) {
         toasts.show(t('{count} Sachen konnte ich nicht zurücklegen.', { count: failed.length }), {
           tone: 'error',
@@ -62,11 +62,11 @@ export function Quarantine() {
     }
   };
 
-  const purge = async (batch: QuarantineBatch) => {
+  const purge = async (batch: TrashBatch) => {
     setPurging(null);
     setBusy(batch.id);
     try {
-      await api.quarantinePurge(batch.id);
+      await api.trashPurge(batch.id);
       toasts.show(t('Endgültig gelöscht.'), { tone: 'success' });
       load();
     } catch (err) {
@@ -76,7 +76,7 @@ export function Quarantine() {
     }
   };
 
-  const daysLeft = (batch: QuarantineBatch) =>
+  const daysLeft = (batch: TrashBatch) =>
     Math.max(
       0,
       Number(settings.quarantineDays) - Math.floor((Date.now() / 1000 - batch.created) / DAY),
@@ -135,7 +135,7 @@ export function Quarantine() {
                     variant="secondary"
                     size="sm"
                     icon={ICONS.folderOpen}
-                    onClick={() => api.quarantineReveal(batch.id).catch(fail)}
+                    onClick={() => api.trashReveal(batch.id).catch(fail)}
                   >
                     {t('Ordner zeigen')}
                   </Button>

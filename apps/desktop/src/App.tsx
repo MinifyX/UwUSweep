@@ -91,7 +91,7 @@ export function App() {
     loadApps();
     // Old sweeps go once per start, with the kept days from the settings.
     api
-      .quarantineCleanup(Number(getSettings().quarantineDays))
+      .trashCleanup(Number(getSettings().quarantineDays))
       .catch((error) => console.warn('quarantine cleanup', error));
   }, [loadApps]);
 

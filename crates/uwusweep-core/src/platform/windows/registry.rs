@@ -1,4 +1,4 @@
-//! Registry leftovers, their quarantine, and the key list for install traces.
+//! Registry leftovers, their trash, and the key list for install traces.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -9,9 +9,7 @@ use winreg::RegKey;
 
 use super::wp::{self, ExportKey, ExportValue};
 use crate::terms::{normalize, Terms};
-use crate::{
-    App, Confidence, Error, ItemKind, Leftover, QuarantineItem, Result, ScanLevel, Source,
-};
+use crate::{App, Confidence, Error, ItemKind, Leftover, Result, ScanLevel, Source, TrashItem};
 
 /// Where programs keep their settings: `Vendor` or `Vendor\Product` below.
 const ROOTS: [(&str, &str); 3] = [
@@ -218,7 +216,7 @@ fn refuse(path: &str) -> Error {
     Error::Failed(format!("{path} is not a registry place UwUSweep removes."))
 }
 
-pub fn quarantine_registry(item: &Leftover, dest: &Path) -> Result<()> {
+pub fn trash_registry(item: &Leftover, dest: &Path) -> Result<()> {
     let path = item.path.as_str();
     let export = match item.kind {
         ItemKind::RegKey if wp::removable_key(path) => {
@@ -314,7 +312,7 @@ fn write_back(k: &ExportKey, path: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn restore_registry(item: &QuarantineItem, src: &Path) -> Result<()> {
+pub fn restore_registry(item: &TrashItem, src: &Path) -> Result<()> {
     let export: ExportKey = serde_json::from_slice(&std::fs::read(src)?)?;
     let path = item.original.as_str();
     let allowed = match item.kind {

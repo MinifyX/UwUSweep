@@ -12,8 +12,8 @@
 //!   `autostart_set(&AutostartEntry, enabled) -> Result<()>`.
 //! - `create_restore_point(description) -> Result<()>` — Windows only,
 //!   `Error::Unsupported` elsewhere. Needs admin.
-//! - `quarantine_registry(&Leftover, dest: &Path) -> Result<()>` and
-//!   `restore_registry(&QuarantineItem, src: &Path) -> Result<()>` — export a
+//! - `trash_registry(&Leftover, dest: &Path) -> Result<()>` and
+//!   `restore_registry(&TrashItem, src: &Path) -> Result<()>` — export a
 //!   key or value to JSON and delete it, and back. `Unsupported` off Windows.
 //! - `registry_snapshot() -> BTreeSet<String>` — key paths for install traces;
 //!   empty off Windows.
@@ -21,8 +21,8 @@
 //! - `run_elevated(exe: &Path, args: &[String]) -> Result<i32>` — starts a
 //!   program with admin rights (UAC, the macOS admin prompt, pkexec), waits,
 //!   returns its exit code; `Error::Cancelled` when the user declines.
-//! - `admin_quarantine_root() -> PathBuf` — the elevated helper's own
-//!   quarantine, in a system folder only admins can change.
+//! - `admin_trash_root() -> PathBuf` — the elevated helper's own
+//!   trash, in a system folder only admins can change.
 //! - `secure_dir(path, private) -> Result<()>` — creates a folder there, or
 //!   checks an existing one, and locks it to admins (`private`: admins only,
 //!   else readable by users too).

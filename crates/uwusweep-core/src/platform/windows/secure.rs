@@ -1,4 +1,4 @@
-//! The elevated helper's own quarantine below `%ProgramData%`, which every
+//! The elevated helper's own trash below `%ProgramData%`, which every
 //! user may add folders to: so the folders are created with an explicit
 //! owner and a protected ACL, and an existing one is only used when it is
 //! the admins' and not a junction.
@@ -28,9 +28,10 @@ use windows_sys::Win32::UI::Shell::FOLDERID_ProgramData;
 use super::{known_folder, wide};
 use crate::{Error, Result};
 
-pub fn admin_quarantine_root() -> PathBuf {
+pub fn admin_trash_root() -> PathBuf {
     known_folder(&FOLDERID_ProgramData)
         .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+        // Named before the trash was: the helper's batches stay where they are.
         .join(r"UwUSweep\quarantine")
 }
 

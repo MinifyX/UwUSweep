@@ -297,7 +297,7 @@ const PROTECTED_IN_HOME: &[&str] = &[
 /// or registry key.
 pub fn is_protected_item(l: &Leftover) -> bool {
     match l.kind {
-        ItemKind::File | ItemKind::Dir => crate::quarantine::protected(Path::new(&l.path)),
+        ItemKind::File | ItemKind::Dir => crate::trash::protected(Path::new(&l.path)),
         ItemKind::RegKey => is_protected_key(&l.path),
         ItemKind::RegValue => false,
     }
