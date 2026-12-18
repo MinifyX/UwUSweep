@@ -131,6 +131,8 @@ pub fn ymd(secs: u64) -> String {
 pub struct LaunchJob {
     pub label: Option<String>,
     pub command: String,
+    /// `Program`, else `ProgramArguments[0]`.
+    pub program: Option<String>,
     pub disabled: bool,
 }
 
@@ -154,9 +156,15 @@ pub fn launch_job(plist: &Dictionary) -> LaunchJob {
         .get("Disabled")
         .and_then(Value::as_boolean)
         .unwrap_or(false);
+    let program = plist
+        .get("Program")
+        .and_then(Value::as_string)
+        .or(args.first().copied())
+        .map(str::to_owned);
     LaunchJob {
         label,
         command,
+        program,
         disabled,
     }
 }
@@ -305,13 +313,19 @@ mod tests {
             LaunchJob {
                 label: Some("com.example.agent".into()),
                 command: "/opt/agent --bg".into(),
+                program: Some("/opt/agent".into()),
                 disabled: true
             }
         );
         let j = launch_job(&dict("<key>Program</key><string>/opt/a</string>"));
         assert_eq!(
-            (j.label, j.command.as_str(), j.disabled),
-            (None, "/opt/a", false)
+            (
+                j.label,
+                j.command.as_str(),
+                j.program.as_deref(),
+                j.disabled
+            ),
+            (None, "/opt/a", Some("/opt/a"), false)
         );
     }
 

@@ -8,6 +8,8 @@
   "Launch Daemons": "Launch Daemons",
   "Autostart der Arbeitsumgebung": "Desktop session autostart",
   "systemd (Benutzer)": "systemd (user)",
+  "Dienste": "Services",
+  "Geplante Aufgaben": "Scheduled tasks",
   "{name} startet wieder mit.": "{name} starts with your computer again.",
   "{name} startet nicht mehr mit.": "{name} no longer starts with your computer.",
   "Was beim Anmelden von selbst startet. Aus heißt nur: startet nicht mehr mit.": "What starts by itself when you sign in. Off only means: it doesn’t start along anymore.",
