@@ -80,13 +80,13 @@ Ein Release ist ein Tag; CI baut alle Installer und legt den Release-Entwurf mit
 den Notizen aus `release-notes/` an, siehe
 [release-notes/README.md](release-notes/README.md).
 
-| Pfad                   | Inhalt                                                          |
-| ---------------------- | --------------------------------------------------------------- |
-| `apps/desktop`         | Die Tauri-2-App (React-Oberfläche + Rust-Hülle)                 |
-| `apps/setup`           | Installer und Deinstaller für alle drei Systeme                 |
-| `crates/uwusweep-core` | App-Listen, Reste-Suche, Quarantäne, Mitschreiben, Admin-Helfer |
-| `brand/`               | Nyu als Kehrschaufel: Icon, Symbol, Taskleisten-Icons           |
-| `scripts/`             | Setup, Icons, Release-Text, AUR-Paket                           |
+| Pfad                   | Inhalt                                                           |
+| ---------------------- | ---------------------------------------------------------------- |
+| `apps/desktop`         | Die Tauri-2-App (React-Oberfläche + Rust-Hülle)                  |
+| `apps/setup`           | Installer und Deinstaller für alle drei Systeme                  |
+| `crates/uwusweep-core` | App-Listen, Reste-Suche, Quarantäne, Mitschreiben, Admin-Helfer  |
+| `brand/`               | Mülleimer-Sticker (App-Icons v2): Icon, Symbol, Taskleisten-Icon |
+| `scripts/`             | Setup, Icons, Release-Text, AUR-Paket                            |
 
 Mehr: [KONZEPT.md](KONZEPT.md) · [Roadmap](docs/roadmap.md) ·
 [CHANGELOG](CHANGELOG.md)
