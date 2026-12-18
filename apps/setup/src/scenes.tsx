@@ -1,19 +1,14 @@
-import { Nyu, type NyuMood } from '@uwusuite/design';
+import { Nyu, NyuScene } from '@uwusuite/design';
 
-// The installer's pictures: Nyu from @uwusuite/design in UwUSweep's box, one mood per moment.
+// The installer's moments, with the package's painted Nyu (poses in /nyu/, see main.tsx).
 // Decorative only; the sentence beside the picture is the message.
 
-function Scene({ mood, className }: { mood: NyuMood; className?: string }) {
-  return (
-    <div className={`flex w-full justify-center ${className ?? ''}`} aria-hidden>
-      <Nyu shell="box" mood={mood} size={160} title="" />
-    </div>
-  );
-}
+const SIZE = 'h-40 w-auto';
 
-export const WelcomeScene = () => <Scene mood="happy" />;
-export const WorkingScene = () => <Scene mood="sparkle" className="setup-hop" />;
-export const DoneScene = () => <Scene mood="cheer" className="setup-pop" />;
-export const ErrorScene = () => <Scene mood="sad" />;
-export const PuzzledScene = () => <Scene mood="puzzled" />;
-export const GoodbyeScene = () => <Scene mood="sleepy" />;
+export const WelcomeScene = () => <Nyu pose="box" className={SIZE} />;
+export const WorkingScene = () => <Nyu pose="wartet" motion="bob" className={SIZE} />;
+export const DoneScene = () => <NyuScene name="done" className={SIZE} />;
+/** A real error shows no Nyu (UwUSuite Design 2.0). */
+export const ErrorScene = () => null;
+export const PuzzledScene = () => <Nyu pose="guckt" className={SIZE} />;
+export const GoodbyeScene = () => <NyuScene name="goodbye" className={SIZE} />;

@@ -130,19 +130,6 @@ export const watchApi = {
     listen<WatchStatus>('install-watch', (event) => handler(event.payload)),
 };
 
-/** @deprecated 0.1's manual recording; goes with `views/Traces.tsx`. */
-export type Trace = InstallWatch;
-
-/** @deprecated Shims for `views/Traces.tsx` until the watch UI replaces it. */
-const traceShims = {
-  traceStart: () => Promise.resolve(),
-  traceFinish: (name: string) => (void name, watchApi.watchFinish()),
-  traceCancel: watchApi.watchCancel,
-  tracesList: watchApi.watchesList,
-  traceDelete: watchApi.watchDelete,
-  installPick: watchApi.watchPick,
-  installerOpen: (path: string) => (void path, Promise.resolve()),
-};
 // --- end install watch ---------------------------------------------------
 
 export type PlatformInfo = {
@@ -208,7 +195,6 @@ export const api = {
   autostartSet: (entry: AutostartEntry, enabled: boolean) =>
     invoke<void>('autostart_set', { entry, enabled }),
   ...watchApi,
-  ...traceShims,
   revealPath: (path: string) => invoke<void>('reveal_path', { path }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
   logDetail: (on: boolean) => invoke<void>('log_detail', { on }),

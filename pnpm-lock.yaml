@@ -18,8 +18,8 @@ importers:
         specifier: ^2.0.0
         version: 2.12.4
       '@uwusuite/design':
-        specifier: https://github.com/MinifyX/UwUSuite-Design/releases/download/v1.15.2/uwusuite-design-1.15.2.tgz
-        version: https://github.com/MinifyX/UwUSuite-Design/releases/download/v1.15.2/uwusuite-design-1.15.2.tgz(@tauri-apps/api@2.12.4)(lucide-react@1.70.0(@types/react@18.3.31)(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tailwindcss@4.3.5)
+        specifier: https://github.com/MinifyX/UwUSuite-Design/releases/download/v2.6.0/uwusuite-design-2.6.0.tgz
+        version: https://github.com/MinifyX/UwUSuite-Design/releases/download/v2.6.0/uwusuite-design-2.6.0.tgz(@tauri-apps/api@2.12.4)(lucide-react@1.70.0(@types/react@18.3.31)(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tailwindcss@4.3.5)
       lucide-react:
         specifier: ^1.52.0
         version: 1.70.0(@types/react@18.3.31)(react@18.3.1)
@@ -57,15 +57,12 @@ importers:
 
   apps/setup:
     dependencies:
-      '@fontsource-variable/manrope':
-        specifier: ^5.2.0
-        version: 5.3.0
       '@tauri-apps/api':
         specifier: ^2.11.1
         version: 2.12.4
       '@uwusuite/design':
-        specifier: https://github.com/MinifyX/UwUSuite-Design/releases/download/v1.15.2/uwusuite-design-1.15.2.tgz
-        version: https://github.com/MinifyX/UwUSuite-Design/releases/download/v1.15.2/uwusuite-design-1.15.2.tgz(@tauri-apps/api@2.12.4)(lucide-react@1.70.0(@types/react@18.3.31)(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tailwindcss@4.3.5)
+        specifier: https://github.com/MinifyX/UwUSuite-Design/releases/download/v2.6.0/uwusuite-design-2.6.0.tgz
+        version: https://github.com/MinifyX/UwUSuite-Design/releases/download/v2.6.0/uwusuite-design-2.6.0.tgz(@tauri-apps/api@2.12.4)(lucide-react@1.70.0(@types/react@18.3.31)(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tailwindcss@4.3.5)
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -726,9 +723,9 @@ packages:
   '@types/react@18.3.31':
     resolution: {integrity: sha512-vfEqpXTvwT91yhmwdfouStN2hSKwTvyRs8qpLfADyrq/kxDw0hZM7Wk9Ug1FELj8hIby+S/+kQCSRFF32nv2Qw==}
 
-  '@uwusuite/design@https://github.com/MinifyX/UwUSuite-Design/releases/download/v1.15.2/uwusuite-design-1.15.2.tgz':
-    resolution: {integrity: sha512-b3ZvkIXcDbCg8LxFevrx5+Xvj2I1O3lNylipz2T8kJF0h7ZtwoG85f2eJF7xoRKhqCV56vvqOvfoBGiMJ2LHfA==, tarball: https://github.com/MinifyX/UwUSuite-Design/releases/download/v1.15.2/uwusuite-design-1.15.2.tgz}
-    version: 1.15.2
+  '@uwusuite/design@https://github.com/MinifyX/UwUSuite-Design/releases/download/v2.6.0/uwusuite-design-2.6.0.tgz':
+    resolution: {integrity: sha512-P8voziyf61u4aod7koToGV81LIzIT4OW04Z7/UErCe1Lz4e4Jpt7wzll0SBbQdQB0P3Rywi6R82YsMiRcMEE3w==, tarball: https://github.com/MinifyX/UwUSuite-Design/releases/download/v2.6.0/uwusuite-design-2.6.0.tgz}
+    version: 2.6.0
     engines: {node: '>=22'}
     hasBin: true
     peerDependencies:
@@ -1527,7 +1524,7 @@ snapshots:
       '@types/prop-types': 15.7.15
       csstype: 3.2.3
 
-  '@uwusuite/design@https://github.com/MinifyX/UwUSuite-Design/releases/download/v1.15.2/uwusuite-design-1.15.2.tgz(@tauri-apps/api@2.12.4)(lucide-react@1.70.0(@types/react@18.3.31)(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tailwindcss@4.3.5)':
+  '@uwusuite/design@https://github.com/MinifyX/UwUSuite-Design/releases/download/v2.6.0/uwusuite-design-2.6.0.tgz(@tauri-apps/api@2.12.4)(lucide-react@1.70.0(@types/react@18.3.31)(react@18.3.1))(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(tailwindcss@4.3.5)':
     dependencies:
       '@blobatar/react': 2.7.0(blobatar@2.7.0(react@18.3.1))(react@18.3.1)
       '@fontsource-variable/dm-sans': 5.3.0

@@ -1,8 +1,6 @@
 {
   "Programme": "Programs",
   "Autostart": "Startup",
-  "Mitschreiben": "Trace",
-  "Quarantäne": "Quarantine",
   "Ansichten": "Views",
   "Einstellungen": "Settings",
   "Suchen": "Search",
@@ -13,12 +11,17 @@
   "Einen Moment …": "One moment …",
   "Admin": "Admin",
   "Fertig": "Done",
-  "Abbrechen": "Cancel",
   "Schließen": "Close",
   "Ordner zeigen": "Show folder",
   "Version": "Version",
   "Desktop-App": "Desktop app",
   "Store": "Store",
   "App": "App",
-  "Flatpak (du)": "Flatpak (you)"
+  "Flatpak (du)": "Flatpak (you)",
+  "Installation beobachten": "Watch installation",
+  "Papierkorb": "Trash",
+  "Entfernen": "Remove",
+  "läuft": "running",
+  "Zeigen": "Show",
+  "Akzentfarbe": "Accent colour"
 }

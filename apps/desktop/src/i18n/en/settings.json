@@ -18,17 +18,18 @@
   "Gründlich findet mehr, aber auch mehr Unsicheres.": "Thorough finds more, but also more uncertain things.",
   "Sicher": "Safe",
   "Gründlich": "Thorough",
-  "Quarantäne aufheben": "Keep quarantine",
-  "Danach lösche ich weggeräumte Reste endgültig.": "After that, I delete tidied-away leftovers for good.",
   "{days} Tage": "{days} days",
   "Wiederherstellungspunkt": "Restore point",
   "Vor jeder Deinstallation vorgeschlagen.": "Suggested before every uninstall.",
-  "Fehlersuche": "Troubleshooting",
   "Ausführliches Protokoll": "Detailed log",
   "Schreibt jeden Schritt mit. Hilft, wenn du einen Fehler meldest.": "Logs every step. Helps when you report a bug.",
   "Protokolle": "Logs",
   "Ordner öffnen": "Open folder",
   "Über UwUSweep": "About UwUSweep",
   "Lizenz": "License",
-  "Quellcode": "Source code"
+  "Quellcode": "Source code",
+  "Papierkorb aufheben": "Keep trash",
+  "So lange hebe ich Registry- und Autostart-Einträge auf. Dateien liegen im Papierkorb des Systems.": "How long I keep registry and startup entries. Files are in the system’s trash.",
+  "Allgemein": "General",
+  "Bereiche": "Sections"
 }
