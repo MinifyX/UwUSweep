@@ -164,8 +164,7 @@ function remembered(key: string, load: () => Promise<string | null>) {
 
 export const iconsApi = {
   /** The icon of an app from the last `appsList()`, by its id. */
-  appIcon: (id: string) =>
-    remembered(`app:${id}`, () => invoke<string | null>('app_icon', { id })),
+  appIcon: (id: string) => remembered(`app:${id}`, () => invoke<string | null>('app_icon', { id })),
   /** The icon of the program an autostart entry starts. */
   programIcon: ({ command, location }: Pick<AutostartEntry, 'command' | 'location'>) =>
     remembered(`program:${command}\n${location}`, () =>
