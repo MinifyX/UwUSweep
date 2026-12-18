@@ -1,6 +1,6 @@
 //! UwUSweep's core: which programs are installed, removing them with their
 //! own uninstaller, then finding what they left behind and moving that into a
-//! quarantine that can be undone. Also install traces (a snapshot before and
+//! quarantine that can be undone. Also install watches (a snapshot before and
 //! after an install) and the autostart list.
 //!
 //! The shared logic is plain Rust and tested on every system. Everything that

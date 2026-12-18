@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use walkdir::WalkDir;
 
 use crate::terms::Terms;
-use crate::{platform, App, Confidence, ItemKind, Leftover, ScanLevel, Trace};
+use crate::{platform, App, Confidence, InstallWatch, ItemKind, Leftover, ScanLevel};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Root {
@@ -73,7 +73,7 @@ pub fn scan_roots(roots: &[Root], terms: &Terms, level: ScanLevel) -> Vec<Leftov
     out
 }
 
-pub fn find_leftovers(app: &App, level: ScanLevel, traces: &[Trace]) -> Vec<Leftover> {
+pub fn find_leftovers(app: &App, level: ScanLevel, watches: &[InstallWatch]) -> Vec<Leftover> {
     let terms = Terms::for_app(app);
     let mut found = Vec::new();
     if !terms.is_empty() {
@@ -97,8 +97,8 @@ pub fn find_leftovers(app: &App, level: ScanLevel, traces: &[Trace]) -> Vec<Left
             });
         }
     }
-    for trace in traces.iter().filter(|t| t.app_ids.contains(&app.id)) {
-        for item in &trace.items {
+    for watch in watches.iter().filter(|w| w.app_ids.contains(&app.id)) {
+        for item in &watch.items {
             let is_file = matches!(item.kind, ItemKind::File | ItemKind::Dir);
             // Registry items are checked by the platform when they are moved.
             if is_file && Path::new(&item.path).symlink_metadata().is_err() {
@@ -619,7 +619,7 @@ mod tests {
     }
 
     #[test]
-    fn trace_items_and_install_dir() {
+    fn watch_items_and_install_dir() {
         let dir = tempfile::tempdir().unwrap();
         let install = dir.path().join("SomeInstall");
         std::fs::create_dir(&install).unwrap();
@@ -627,7 +627,7 @@ mod tests {
         std::fs::write(&kept, "ab").unwrap();
         let mut a = app("Qqqzzx");
         a.install_dir = Some(install.clone());
-        let trace = Trace {
+        let watch = InstallWatch {
             id: "t".into(),
             name: "t".into(),
             created: 0,
@@ -646,7 +646,7 @@ mod tests {
                 ),
             ],
         };
-        let out = find_leftovers(&a, ScanLevel::Safe, &[trace]);
+        let out = find_leftovers(&a, ScanLevel::Safe, &[watch]);
         let ours: Vec<&Leftover> = out
             .iter()
             .filter(|l| {

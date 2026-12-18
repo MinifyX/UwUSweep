@@ -1,4 +1,4 @@
-//! Install traces: what is there before an install, what is there after.
+//! Install watches: what is there before an install, what is there after.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -10,7 +10,7 @@ use walkdir::WalkDir;
 
 use crate::quarantine::{valid_id, write_json_atomic};
 use crate::scan::{home_dir, is_under, skip_in_root};
-use crate::{platform, Confidence, Error, ItemKind, Leftover, Result, ScanLevel, Trace};
+use crate::{platform, Confidence, Error, InstallWatch, ItemKind, Leftover, Result, ScanLevel};
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -110,6 +110,34 @@ pub fn diff_with(
     (items, apps)
 }
 
+/// The finished watch: what was new after the setup, named after the app it
+/// added, else after the setup file (`setup`), else "Installation".
+pub fn record(
+    before: &Snapshot,
+    after: &Snapshot,
+    setup: Option<&str>,
+    id: String,
+) -> InstallWatch {
+    let (items, app_ids) = diff(before, after);
+    let name = app_ids
+        .iter()
+        .find_map(|id| after.apps.get(id).cloned())
+        .or_else(|| {
+            // Either separator: the path may come from another system's test.
+            let file = setup?.rsplit(['/', '\\']).next()?;
+            let stem = file.rsplit_once('.').map_or(file, |(stem, _)| stem).trim();
+            (!stem.is_empty()).then(|| stem.chars().take(120).collect())
+        })
+        .unwrap_or_else(|| "Installation".into());
+    InstallWatch {
+        id,
+        name,
+        created: after.created,
+        app_ids,
+        items,
+    }
+}
+
 fn has_ancestor_in(path: &str, set: &BTreeSet<&str>) -> bool {
     let mut p = path;
     while let Some(i) = p.rfind(['/', '\\']) {
@@ -136,11 +164,12 @@ fn guess_needs_admin(path: &str) -> bool {
     }
 }
 
-pub struct Traces {
+/// The saved install watches, one JSON file each.
+pub struct Watches {
     root: PathBuf,
 }
 
-impl Traces {
+impl Watches {
     pub fn new(root: PathBuf) -> Self {
         Self { root }
     }
@@ -152,23 +181,23 @@ impl Traces {
         Ok(self.root.join(format!("{id}.json")))
     }
 
-    pub fn save(&self, trace: &Trace) -> Result<()> {
-        let path = self.path(&trace.id)?;
+    pub fn save(&self, watch: &InstallWatch) -> Result<()> {
+        let path = self.path(&watch.id)?;
         fs::create_dir_all(&self.root)?;
-        write_json_atomic(&path, trace)
+        write_json_atomic(&path, watch)
     }
 
     /// Newest first; unreadable files are skipped.
-    pub fn list(&self) -> Result<Vec<Trace>> {
+    pub fn list(&self) -> Result<Vec<InstallWatch>> {
         let entries = match fs::read_dir(&self.root) {
             Ok(e) => e,
             Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(e.into()),
         };
-        let mut out: Vec<Trace> = entries
+        let mut out: Vec<InstallWatch> = entries
             .filter_map(|e| e.ok())
             .filter(|e| e.path().extension().is_some_and(|x| x == "json"))
-            .filter_map(|e| serde_json::from_slice::<Trace>(&fs::read(e.path()).ok()?).ok())
+            .filter_map(|e| serde_json::from_slice::<InstallWatch>(&fs::read(e.path()).ok()?).ok())
             .collect();
         out.sort_by(|a, b| (b.created, &b.id).cmp(&(a.created, &a.id)));
         Ok(out)
@@ -259,12 +288,12 @@ mod tests {
     }
 
     #[test]
-    fn traces_roundtrip() {
+    fn watches_roundtrip() {
         let tmp = tempfile::tempdir().unwrap();
-        let t = Traces::new(tmp.path().join("traces"));
+        let t = Watches::new(tmp.path().join("traces"));
         assert!(t.list().unwrap().is_empty());
         for (id, created) in [("a-1", 1), ("b-2", 2)] {
-            t.save(&Trace {
+            t.save(&InstallWatch {
                 id: id.into(),
                 name: "n".into(),
                 created,
@@ -275,7 +304,7 @@ mod tests {
         }
         fs::write(tmp.path().join("traces/bad.json"), "nope").unwrap();
         assert!(t
-            .save(&Trace {
+            .save(&InstallWatch {
                 id: "../x".into(),
                 name: "n".into(),
                 created: 0,
@@ -288,6 +317,32 @@ mod tests {
         t.delete("a-1").unwrap();
         t.delete("a-1").unwrap();
         assert_eq!(t.list().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn record_names_the_watch() {
+        let before = snap(&[], &[], &["x"]);
+        let named = record(
+            &before,
+            &snap(&[], &[], &["x", "y"]),
+            Some("/d/setup.exe"),
+            "1-2".into(),
+        );
+        assert_eq!(
+            (named.name.as_str(), named.app_ids.as_slice()),
+            ("y name", &["y".to_string()][..])
+        );
+        let by_file = record(
+            &before,
+            &before,
+            Some(r"C:\Downloads\Tool Setup 1.2.msi"),
+            "1-2".into(),
+        );
+        assert_eq!(by_file.name, "Tool Setup 1.2");
+        assert_eq!(
+            record(&before, &before, None, "1-2".into()).name,
+            "Installation"
+        );
     }
 
     #[test]

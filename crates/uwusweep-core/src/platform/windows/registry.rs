@@ -1,4 +1,4 @@
-//! Registry leftovers, their quarantine, and the key list for install traces.
+//! Registry leftovers, their quarantine, and the key list for install watches.
 
 use std::collections::BTreeSet;
 use std::path::Path;
