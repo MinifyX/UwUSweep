@@ -1,5 +1,4 @@
 {
-  "Hersteller": "Publisher",
   "Größe": "Size",
   "Installiert am": "Installed on",
   "Herkunft": "Source",
@@ -11,7 +10,6 @@
   "Alle": "All",
   "Desktop-Apps": "Desktop apps",
   "Pakete": "Packages",
-  "{count} Programme installiert": "{count} programs installed",
   "Ich schaue nach, was installiert ist …": "Looking at what’s installed …",
   "Programme durchsuchen": "Search programs",
   "Suchen …": "Search …",
@@ -22,5 +20,18 @@
   "Nichts gefunden": "Nothing found",
   "Keine Programme": "No programs",
   "Zu „{query}“ passt kein Programm.": "No program matches “{query}”.",
-  "Hier ist es gerade ganz leer.": "It’s all empty in here right now."
+  "Hier ist es gerade ganz leer.": "It’s all empty in here right now.",
+  "Unbekannter Hersteller": "Unknown publisher",
+  "Such dir ein Programm aus": "Pick a program",
+  "Links siehst du alles, was installiert ist. Wähl eins, dann zeige ich dir, was es mitbringt und wie es wieder verschwindet.": "On the left is everything that’s installed. Pick one and I’ll show you what it brought along and how to make it go away again.",
+  "Version {version}": "Version {version}",
+  "Ich starte das Deinstallationsprogramm von {name} und suche danach nach Resten. Was ich finde, landet im Papierkorb, nicht im Nichts.": "I start {name}’s own uninstaller and then look for leftovers. Whatever I find goes to the trash, not into the void.",
+  "Nur Reste suchen": "Only find leftovers",
+  "Ich lege die App in den Papierkorb …": "Moving the app to the trash …",
+  "Du kannst UwUSweep währenddessen offen lassen.": "You can leave UwUSweep open meanwhile.",
+  "Nichts wegräumen": "Keep everything",
+  "In den Papierkorb": "Move to trash",
+  "{count} Reste im Papierkorb": "{count} leftovers in the trash",
+  "{size} frei geworden. Dateien liegen im Papierkorb deines Systems, alles andere in meinem.": "{size} freed. Files are in your system’s trash, everything else in mine.",
+  "aus einer Beobachtung": "from a watched installation"
 }

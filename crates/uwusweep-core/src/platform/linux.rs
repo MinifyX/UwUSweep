@@ -9,12 +9,14 @@ use std::process::Command as Process;
 
 use walkdir::WalkDir;
 
-use crate::autostart::{exec_display, exec_program, parse_desktop, write_override, DesktopEntry};
+use crate::autostart::{
+    exec_display, exec_path, exec_program, finish, parse_desktop, write_override, DesktopEntry,
+};
 use crate::scan::{home_dir, Root};
 use crate::terms::Terms;
 use crate::{
-    App, AutostartEntry, AutostartPlace, Command, Error, Leftover, PackageManager, QuarantineItem,
-    Result, ScanLevel, Source,
+    App, AutostartEntry, AutostartPlace, Command, Error, Leftover, PackageManager, Result,
+    ScanLevel, Source, TrashItem,
 };
 
 fn home() -> PathBuf {
@@ -22,8 +24,26 @@ fn home() -> PathBuf {
 }
 
 fn in_path(program: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+    which(program).is_some()
+}
+
+/// The file a command's program is: an absolute path as is, else looked up
+/// in `PATH`.
+fn which(program: &str) -> Option<PathBuf> {
+    if program.starts_with('/') {
+        return Path::new(program).is_file().then(|| program.into());
+    }
+    if program.contains('/') {
+        return None;
+    }
+    let path = std::env::var_os("PATH")?;
+    std::env::split_paths(&path)
+        .map(|d| d.join(program))
+        .find(|p| p.is_file())
+}
+
+fn exe_of(command: &str) -> Option<String> {
+    which(exec_path(command)?).map(|p| p.to_string_lossy().into_owned())
 }
 
 /// Runs a query and returns stdout, whatever the exit code (dpkg -S fails
@@ -632,11 +652,11 @@ pub fn registry_leftovers(_terms: &Terms, _level: ScanLevel, _app: &App) -> Vec<
     Vec::new()
 }
 
-pub fn quarantine_registry(_item: &Leftover, _dest: &Path) -> Result<()> {
+pub fn trash_registry(_item: &Leftover, _dest: &Path) -> Result<()> {
     Err(Error::Unsupported)
 }
 
-pub fn restore_registry(_item: &QuarantineItem, _src: &Path) -> Result<()> {
+pub fn restore_registry(_item: &TrashItem, _src: &Path) -> Result<()> {
     Err(Error::Unsupported)
 }
 
@@ -692,11 +712,12 @@ pub fn autostart_list() -> Result<Vec<AutostartEntry>> {
             location: path.to_string_lossy().into_owned(),
             enabled: e.is_active(),
             needs_admin: false,
+            exe: exec.as_deref().and_then(exe_of),
+            impact: Default::default(),
         });
     }
     out.extend(systemd_user_entries());
-    out.sort_by_key(|e| e.name.to_lowercase());
-    Ok(out)
+    Ok(finish(out))
 }
 
 /// `systemctl --user list-unit-files --no-legend`: `unit state preset`.
@@ -763,11 +784,13 @@ fn systemd_user_entries() -> Vec<AutostartEntry> {
             Some(AutostartEntry {
                 id: format!("systemd-user:{unit}"),
                 name: desc.unwrap_or_else(|| unit.clone()),
+                exe: exec.as_deref().and_then(exe_of),
                 command: exec.unwrap_or_default(),
                 place: AutostartPlace::SystemdUser,
                 location: path.to_string_lossy().into_owned(),
                 enabled,
                 needs_admin: false,
+                impact: Default::default(),
             })
         })
         .collect()
@@ -822,7 +845,8 @@ pub fn autostart_set(entry: &AutostartEntry, enabled: bool) -> Result<()> {
 
 // --------------------------------------------------------------- elevation
 
-pub fn admin_quarantine_root() -> PathBuf {
+pub fn admin_trash_root() -> PathBuf {
+    // Named before the trash was: the helper's batches stay where they are.
     PathBuf::from("/var/lib/uwusweep/quarantine")
 }
 

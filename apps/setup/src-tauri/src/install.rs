@@ -26,6 +26,12 @@ const SHORTCUT: &str = "UwUSweep.lnk";
 const HOMEPAGE: &str = "https://github.com/MinifyX/UwUSweep";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\UwUSweep";
 const SETUP_KEY: &str = r"Software\UwUSweep\Setup";
+/// Explorer's "Install with UwUSweep" on setups, whatever program they
+/// belong to: the app starts an install watch for the file it gets.
+const CONTEXT_MENU_KEYS: [&str; 2] = [
+    r"Software\Classes\SystemFileAssociations\.exe\shell\UwUSweep.Install",
+    r"Software\Classes\SystemFileAssociations\.msi\shell\UwUSweep.Install",
+];
 
 static PAYLOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/payload.zst"));
 const PAYLOAD_SIZE: &str = env!("UWUSWEEP_SETUP_PAYLOAD_SIZE");
@@ -52,7 +58,7 @@ pub struct Layout {
     pub default_dir: PathBuf,
     pub start_menu: PathBuf,
     pub desktop: PathBuf,
-    /// The settings, the quarantine and the install traces.
+    /// The settings, the trash and the install traces.
     pub roaming_data: PathBuf,
     /// WebView2's own data, and whatever the app keeps that needn't roam.
     pub local_data: PathBuf,
@@ -370,6 +376,20 @@ fn register(layout: &Layout, dir: &Path, options: &Options, version: &str) -> Re
     write_dword(&entry, "NoModify", 1)?;
     write_dword(&entry, "NoRepair", 1)?;
 
+    let label = if system::prefers_german() {
+        "Mit UwUSweep installieren"
+    } else {
+        "Install with UwUSweep"
+    };
+    for path in CONTEXT_MENU_KEYS {
+        layout.remove_tree(path);
+        let verb = layout.create(path)?;
+        write(&verb, "MUIVerb", label)?;
+        write(&verb, "Icon", &format!("{},0", app.display()))?;
+        let command = layout.create(&format!(r"{path}\command"))?;
+        write(&command, "", &format!("{} \"%1\"", quoted(&app)))?;
+    }
+
     let setup = layout.create(SETUP_KEY)?;
     write(&setup, "InstallDir", &dir.display().to_string())?;
     write(&setup, "Version", version)?;
@@ -395,6 +415,9 @@ pub fn uninstall(
     progress(Step::Register, 0.0);
     layout.remove_tree(UNINSTALL_KEY);
     layout.remove_tree(r"Software\UwUSweep");
+    for path in CONTEXT_MENU_KEYS {
+        layout.remove_tree(path);
+    }
     progress(Step::Register, 1.0);
 
     progress(Step::Copy, 0.0);
@@ -489,6 +512,14 @@ mod tests {
             .get_value("UninstallString")
             .unwrap();
         assert!(command.ends_with("\" --uninstall"));
+        for path in CONTEXT_MENU_KEYS {
+            let open: String = layout
+                .open(&format!(r"{path}\command"))
+                .unwrap()
+                .get_value("")
+                .unwrap();
+            assert!(open.contains(APP_EXE) && open.ends_with(" \"%1\""));
+        }
 
         std::fs::create_dir_all(&layout.roaming_data).unwrap();
         std::fs::write(layout.roaming_data.join("settings.json"), b"{}").unwrap();
@@ -500,6 +531,9 @@ mod tests {
         );
         assert!(layout.open(UNINSTALL_KEY).is_none());
         assert!(layout.open(SETUP_KEY).is_none());
+        assert!(CONTEXT_MENU_KEYS
+            .iter()
+            .all(|path| layout.open(path).is_none()));
 
         std::fs::create_dir_all(&dir).unwrap();
         uninstall(layout, &dir, false, &mut |_, _| {}).unwrap();

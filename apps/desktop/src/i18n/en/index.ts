@@ -6,17 +6,17 @@
 import app from './app.json';
 import autostart from './autostart.json';
 import programs from './programs.json';
-import quarantine from './quarantine.json';
+import trash from './trash.json';
 import settings from './settings.json';
-import trace from './trace.json';
+import watch from './watch.json';
 import wizard from './wizard.json';
 
 export const EN: Readonly<Record<string, string>> = {
   ...app,
   ...autostart,
   ...programs,
-  ...quarantine,
+  ...trash,
   ...settings,
-  ...trace,
+  ...watch,
   ...wizard,
 };

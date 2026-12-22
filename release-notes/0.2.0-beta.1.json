@@ -1,0 +1,4 @@
+{
+  "de": "- Neues Aussehen: links die Liste, rechts die Details, Deinstallieren direkt im Detail\n- Programme zeigen ihre echten Icons\n- Neues App-Icon\n- Papierkorb statt Quarantäne: Dateien landen im Papierkorb des Systems\n- Autostart neu: mit Diensten und geplanten Aufgaben, Bremswirkung und einem Schalter pro Eintrag\n- „Installation beobachten“ startet von selbst, wenn du ein Setup über UwUSweep öffnest\n- Behoben: „UwUUwUSweep“ in der Titelleiste",
+  "en": "- New look: the list on the left, details on the right, uninstalling right in the details\n- Programs show their real icons\n- New app icon\n- Trash instead of quarantine: files go to your system's trash\n- Autostart redone: with services and scheduled tasks, how much each one slows startup and one switch per entry\n- “Watch installation” starts on its own when you open a setup through UwUSweep\n- Fixed: “UwUUwUSweep” in the title bar"
+}

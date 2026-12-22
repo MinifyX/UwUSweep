@@ -2,14 +2,16 @@
  * The settings, kept in the page's own storage.
  *
  * Only preferences live here. The Rust side gets what concerns it (the log
- * level, the quarantine's kept days) from `App.tsx` on start and on change.
+ * level, the Papierkorb's kept days) from `App.tsx` on start and on change.
  */
 
 import {
+  ACCENTS,
   applyAppearance as applyToRoot,
   QUERIES,
   resolveAppearance,
   TEXT_SIZE_CHOICES,
+  type Accent,
   type ContrastSetting,
   type MotionSetting,
   type TextSizeChoice,
@@ -22,17 +24,18 @@ import { language } from './i18n';
 export type { ContrastSetting, MotionSetting, ThemeSetting };
 /** German or English; "system" follows the language the system prefers. */
 export type LanguageSetting = 'system' | 'de' | 'en';
-/** How many days a sweep stays in the quarantine before it is deleted for good. */
-export type QuarantineDays = '7' | '14' | '30' | '90';
-export const QUARANTINE_DAYS: readonly QuarantineDays[] = ['7', '14', '30', '90'];
+/** How many days UwUSweep's own Papierkorb keeps a sweep before it is deleted for good. */
+export type TrashDays = '7' | '14' | '30' | '90';
+export const TRASH_DAYS: readonly TrashDays[] = ['7', '14', '30', '90'];
 
 export type Settings = {
   language: LanguageSetting;
   theme: ThemeSetting;
   contrast: ContrastSetting;
   motion: MotionSetting;
+  accent: Accent;
   textSize: TextSizeChoice;
-  quarantineDays: QuarantineDays;
+  trashDays: TrashDays;
   scanLevel: ScanLevel;
   /** Windows: a restore point before every uninstall, preselected in the wizard. */
   restorePoint: boolean;
@@ -45,8 +48,9 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'system',
   contrast: 'system',
   motion: 'system',
+  accent: 'pink',
   textSize: 'system',
-  quarantineDays: '30',
+  trashDays: '30',
   scanLevel: 'safe',
   restorePoint: true,
   detailedLog: false,
@@ -67,8 +71,10 @@ export function sanitize(raw: unknown): Settings {
     theme: oneOf(input.theme, ['system', 'light', 'dark'] as const, d.theme),
     contrast: oneOf(input.contrast, ['system', 'normal', 'high'] as const, d.contrast),
     motion: oneOf(input.motion, ['system', 'on', 'off'] as const, d.motion),
+    accent: oneOf(input.accent, ACCENTS, d.accent),
     textSize: oneOf(input.textSize, TEXT_SIZE_CHOICES, d.textSize),
-    quarantineDays: oneOf(input.quarantineDays, QUARANTINE_DAYS, d.quarantineDays),
+    // 0.1 called it `quarantineDays`.
+    trashDays: oneOf(input.trashDays ?? input.quarantineDays, TRASH_DAYS, d.trashDays),
     scanLevel: oneOf(input.scanLevel, ['safe', 'deep'] as const, d.scanLevel),
     restorePoint: bool(input.restorePoint, d.restorePoint),
     detailedLog: bool(input.detailedLog, d.detailedLog),

@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::{App, Command, Source};
+use crate::{App, AutostartEntry, AutostartPlace, Command, Impact, Source};
 
 pub const UNINSTALL_KEY: &str = r"Microsoft\Windows\CurrentVersion\Uninstall";
 
@@ -657,7 +657,7 @@ pub fn split_reg_path(path: &str) -> Option<(&str, &str)> {
         .then_some((hive, rest))
 }
 
-/// A key may only be quarantined when it is deep enough and its own name is
+/// A key may only be trashed when it is deep enough and its own name is
 /// not a system one, whatever the page sent.
 pub fn removable_key(path: &str) -> bool {
     match split_reg_path(path) {
@@ -671,7 +671,7 @@ pub fn removable_key(path: &str) -> bool {
     }
 }
 
-/// A registry key as it is stored in the quarantine.
+/// A registry key as it is stored in the trash.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportKey {
@@ -724,6 +724,110 @@ pub fn approved_bytes(enabled: bool, filetime: u64) -> [u8; 12] {
 /// 100 ns intervals since 1601, from seconds and nanoseconds since 1970.
 pub fn filetime(unix_secs: u64, nanos: u32) -> u64 {
     unix_secs * 10_000_000 + u64::from(nanos) / 100 + 116_444_736_000_000_000
+}
+
+pub const SERVICES_KEY: &str = r"HKLM\SYSTEM\CurrentControlSet\Services";
+
+/// Where a service UwUSweep turned off keeps its old start mode (`auto` or
+/// `delayed-auto`); the service manager ignores unknown values.
+pub const SAVED_START: &str = "UwUSweepStart";
+
+/// The fields of one service key that matter here.
+#[derive(Debug, Clone, Default)]
+pub struct ServiceKey {
+    pub name: String,
+    pub display_name: Option<String>,
+    /// `Type`: 0x10/0x20 are programs, lower bits drivers.
+    pub kind: u32,
+    /// `Start`: 2 automatic, 3 manual, 4 disabled.
+    pub start: u32,
+    pub saved_start: Option<String>,
+    /// `ImagePath` with `%VARS%` expanded.
+    pub image_path: Option<String>,
+}
+
+fn is_windows_path(path: &str, system_root: &str) -> bool {
+    let p = path.to_ascii_lowercase();
+    let root = system_root.trim_end_matches('\\').to_ascii_lowercase();
+    (!root.is_empty() && p.starts_with(&format!("{root}\\")))
+        || p.starts_with(r"\systemroot\")
+        || p.starts_with(r"system32\")
+        || p.starts_with(r"\??\c:\windows\")
+}
+
+/// A service as an autostart entry: programs that start automatically, or
+/// that UwUSweep turned off. Windows' own services (and anything else run from
+/// the Windows folder, svchost included) are left out: turning them off can
+/// break the system.
+pub fn service_entry(s: &ServiceKey, system_root: &str) -> Option<AutostartEntry> {
+    let enabled = match s.start {
+        2 => true,
+        4 if s.saved_start.is_some() => false,
+        _ => return None,
+    };
+    if s.kind & 0x30 == 0 {
+        return None;
+    }
+    let (exe, _) = split_command_line(s.image_path.as_deref()?);
+    if exe.is_empty() || is_windows_path(&exe, system_root) {
+        return None;
+    }
+    let name = s
+        .display_name
+        .clone()
+        .filter(|d| !d.trim().is_empty() && !d.starts_with('@'))
+        .unwrap_or_else(|| s.name.clone());
+    Some(AutostartEntry {
+        id: format!("service:{}", s.name),
+        name,
+        command: s.image_path.clone().unwrap_or_default(),
+        place: AutostartPlace::Service,
+        location: format!(r"{SERVICES_KEY}\{}", s.name),
+        enabled,
+        needs_admin: true,
+        exe: Some(exe),
+        impact: Impact::default(),
+    })
+}
+
+/// Logon and boot tasks outside Microsoft's folder, as JSON rows.
+pub const TASKS_SCRIPT: &str = "$t = @(Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\\Microsoft\\*' -and @($_.Triggers | Where-Object { $_.CimClass.CimClassName -in 'MSFT_TaskLogonTrigger','MSFT_TaskBootTrigger' }).Count -gt 0 } | ForEach-Object { $a = @($_.Actions | Where-Object { $_.Execute })[0]; [pscustomobject]@{ Path = $_.TaskPath + $_.TaskName; Enabled = $_.State -ne 'Disabled'; Execute = $a.Execute; Arguments = $a.Arguments } }); ConvertTo-Json -InputObject $t -Compress";
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "PascalCase")]
+pub struct TaskRow {
+    pub path: String,
+    pub enabled: bool,
+    pub execute: Option<String>,
+    pub arguments: Option<String>,
+}
+
+pub fn parse_tasks_json(s: &str) -> Vec<TaskRow> {
+    let s = s.trim().trim_start_matches('\u{feff}');
+    serde_json::from_str::<Vec<TaskRow>>(s)
+        .or_else(|_| serde_json::from_str::<TaskRow>(s).map(|t| vec![t]))
+        .unwrap_or_default()
+}
+
+/// `expand` fills in `%VARS%`.
+pub fn task_entry(t: &TaskRow, expand: impl Fn(&str) -> String) -> AutostartEntry {
+    let execute = t.execute.as_deref().map(&expand).unwrap_or_default();
+    let (exe, _) = split_command_line(&execute);
+    let command = match t.arguments.as_deref().map(str::trim) {
+        Some(a) if !a.is_empty() => format!("{execute} {}", expand(a)),
+        _ => execute.clone(),
+    };
+    AutostartEntry {
+        id: format!("task:{}", t.path),
+        name: t.path.rsplit('\\').next().unwrap_or(&t.path).to_string(),
+        command,
+        place: AutostartPlace::ScheduledTask,
+        location: t.path.clone(),
+        enabled: t.enabled,
+        needs_admin: true,
+        exe: (!exe.is_empty()).then_some(exe),
+        impact: Impact::default(),
+    }
 }
 
 #[cfg(test)]
@@ -1052,5 +1156,82 @@ mod tests {
         assert_eq!(off, [3, 0, 0, 0, 8, 7, 6, 5, 4, 3, 2, 1]);
         assert!(!approved_enabled(Some(&off)));
         assert_eq!(filetime(0, 0), 116_444_736_000_000_000);
+    }
+
+    #[test]
+    fn services() {
+        let root = r"C:\Windows";
+        let svc = |name: &str, kind, start, saved: Option<&str>, image: &str| ServiceKey {
+            name: name.into(),
+            display_name: Some("@%SystemRoot%\\x.dll,-1".into()),
+            kind,
+            start,
+            saved_start: saved.map(Into::into),
+            image_path: Some(image.into()),
+        };
+        let own = r#""C:\Program Files\Vendor\agent.exe" -service"#;
+        let e = service_entry(&svc("VendorSvc", 0x10, 2, None, own), root).unwrap();
+        assert_eq!(e.id, "service:VendorSvc");
+        assert_eq!(e.name, "VendorSvc", "resource names fall back to the key");
+        assert_eq!(e.exe.as_deref(), Some(r"C:\Program Files\Vendor\agent.exe"));
+        assert!(e.enabled && e.needs_admin);
+        assert_eq!(
+            e.location,
+            r"HKLM\SYSTEM\CurrentControlSet\Services\VendorSvc"
+        );
+        let mut named = svc("VendorSvc", 0x10, 2, None, own);
+        named.display_name = Some("Vendor Agent".into());
+        assert_eq!(service_entry(&named, root).unwrap().name, "Vendor Agent");
+        // Turned off by UwUSweep: listed, off. Off by someone else: not ours.
+        let off = service_entry(&svc("VendorSvc", 0x10, 4, Some("auto"), own), root).unwrap();
+        assert!(!off.enabled);
+        assert!(service_entry(&svc("VendorSvc", 0x10, 4, None, own), root).is_none());
+        assert!(service_entry(&svc("VendorSvc", 0x10, 3, None, own), root).is_none());
+        // Drivers and Windows' own.
+        assert!(service_entry(&svc("drv", 0x1, 2, None, own), root).is_none());
+        for image in [
+            r"C:\WINDOWS\system32\svchost.exe -k netsvcs",
+            r"\SystemRoot\System32\drivers\x.sys",
+            r"system32\x.exe",
+        ] {
+            assert!(
+                service_entry(&svc("w", 0x20, 2, None, image), root).is_none(),
+                "{image}"
+            );
+        }
+    }
+
+    #[test]
+    fn tasks() {
+        assert!(TASKS_SCRIPT.contains("MSFT_TaskLogonTrigger") && !SAVED_START.is_empty());
+        assert!(parse_tasks_json("").is_empty());
+        let one = r#"{"Path":"\\Vendor Updater","Enabled":true,"Execute":"\"%LOCALAPPDATA%\\Vendor\\up.exe\"","Arguments":"/silent"}"#;
+        let rows = parse_tasks_json(one);
+        assert_eq!(rows.len(), 1);
+        let many = format!(
+            "\u{feff}[{one},{}]",
+            r#"{"Path":"\\Folder\\Other","Enabled":false,"Execute":null,"Arguments":null}"#
+        );
+        let rows = parse_tasks_json(&many);
+        assert_eq!(rows.len(), 2);
+        let expand = |s: &str| {
+            expand_env(s, |n| {
+                (n == "LOCALAPPDATA").then(|| r"C:\Users\u\AppData\Local".into())
+            })
+        };
+        let e = task_entry(&rows[0], expand);
+        assert_eq!(e.id, r"task:\Vendor Updater");
+        assert_eq!(e.name, "Vendor Updater");
+        assert_eq!(
+            e.exe.as_deref(),
+            Some(r"C:\Users\u\AppData\Local\Vendor\up.exe")
+        );
+        assert_eq!(
+            e.command,
+            r#""C:\Users\u\AppData\Local\Vendor\up.exe" /silent"#
+        );
+        assert!(e.enabled);
+        let e = task_entry(&rows[1], expand);
+        assert_eq!((e.name.as_str(), e.exe, e.enabled), ("Other", None, false));
     }
 }

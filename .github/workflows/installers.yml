@@ -201,6 +201,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # Nyu's painted poses (private repo); without the secret NYU_TOKEN the app has no Nyu.
+      - uses: MinifyX/UwUSuite-Design/.github/actions/nyu-assets@v2.6.0
+        with:
+          token: ${{ secrets.NYU_TOKEN }}
+          path: apps/desktop/public/nyu
+      - run: mkdir -p apps/setup/public && cp -r apps/desktop/public/nyu apps/setup/public/
+        shell: bash
 
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:

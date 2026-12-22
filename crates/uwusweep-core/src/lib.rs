@@ -1,6 +1,6 @@
 //! UwUSweep's core: which programs are installed, removing them with their
 //! own uninstaller, then finding what they left behind and moving that into a
-//! quarantine that can be undone. Also install traces (a snapshot before and
+//! the trash, where it can be brought back. Also install watches (a snapshot before and
 //! after an install) and the autostart list.
 //!
 //! The shared logic is plain Rust and tested on every system. Everything that
@@ -9,12 +9,13 @@
 
 pub mod autostart;
 pub mod helper;
+pub mod icons;
 pub mod model;
 pub mod platform;
-pub mod quarantine;
 pub mod scan;
 pub mod snapshot;
 pub mod terms;
+pub mod trash;
 
 pub use model::*;
 

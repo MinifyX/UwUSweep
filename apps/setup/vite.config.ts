@@ -11,7 +11,7 @@ export default defineConfig({
   server: {
     port: 1430,
     strictPort: true,
-    fs: { allow: ['..'] },
+    fs: { allow: ['../..'] },
     watch: { ignored: ['**/src-tauri/**'] },
   },
   build: {

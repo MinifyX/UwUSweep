@@ -3,7 +3,7 @@ Categories=System;Utility;
 {{#if comment}}
 Comment={{comment}}
 {{/if}}
-Exec={{exec}}
+Exec={{exec}} %U
 Keywords=Uninstall;Uninstaller;Remove;Leftovers;Cleanup;Autostart;Deinstallieren;Reste;
 StartupWMClass={{exec}}
 Icon={{icon}}

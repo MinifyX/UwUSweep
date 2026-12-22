@@ -1,9 +1,11 @@
 /**
  * The window: title bar, the sidebar with the four views, and what floats
- * above them (the uninstall wizard, settings, the command palette, toasts).
+ * above them (settings, the command palette, toasts). Each view is a list on
+ * the left and the chosen thing on the right.
  *
- * The app list lives here because three places need it: the Programme view,
- * the command palette's search and the wizard.
+ * The app list lives here because two places need it: the Programme view and
+ * the command palette's search. The install watch's state lives here too, so
+ * a setup opened from outside brings its view up wherever the window was.
  */
 
 import {
@@ -14,6 +16,7 @@ import {
   matchesAccelerator,
   NavIndicator,
   revealFrom,
+  StatusDot,
   TitleBar,
   TitleBarAction,
   Toaster,
@@ -24,31 +27,48 @@ import {
   cx,
   type CommandGroup,
 } from '@uwusuite/design';
+import { nyuSvg } from '@uwusuite/design/nyu-svg';
 import { setMacMenu, useTauriWindow } from '@uwusuite/design/tauri';
 import type { LucideIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, errorText, type App as AppInfo, type PlatformInfo } from './lib/api';
+import {
+  api,
+  errorText,
+  iconsApi,
+  type App as AppInfo,
+  type PlatformInfo,
+  type WatchStatus,
+} from './lib/api';
 import { N_, t, useLanguage } from './lib/i18n';
 import { getSettings, useSettings } from './lib/settings';
 import { toasts } from './lib/toasts';
 import { Autostart } from './views/Autostart';
-import { AppDetail } from './views/AppDetail';
 import { Programs } from './views/Programs';
-import { Quarantine } from './views/Quarantine';
 import { SettingsDialog } from './views/SettingsDialog';
-import { Traces } from './views/Traces';
-import { UninstallWizard, type WizardMode } from './views/UninstallWizard';
+import { Trash } from './views/Trash';
+import { Watch } from './views/Watch';
 
-type View = 'programs' | 'autostart' | 'trace' | 'quarantine';
+type View = 'programs' | 'autostart' | 'watch' | 'trash';
 
 const VIEWS: { id: View; label: string; icon: LucideIcon }[] = [
-  { id: 'programs', label: N_('Programme'), icon: ICONS.files },
+  { id: 'programs', label: N_('Programme'), icon: ICONS.app },
   { id: 'autostart', label: N_('Autostart'), icon: ICONS.start },
-  { id: 'trace', label: N_('Mitschreiben'), icon: ICONS.history },
-  { id: 'quarantine', label: N_('Quarantäne'), icon: ICONS.archive },
+  { id: 'watch', label: N_('Installation beobachten'), icon: ICONS.show },
+  { id: 'trash', label: N_('Papierkorb'), icon: ICONS.delete },
 ];
 
 const SHORTCUTS = { palette: 'CmdOrCtrl+K', search: 'CmdOrCtrl+F', settings: 'CmdOrCtrl+,' };
+
+/** UwUSweep's symbol: Nyu in her box, as on the app icon. A fixed string from the package. */
+function Logo() {
+  return (
+    <span
+      aria-hidden
+      className="inline-flex h-[1.3em] [&>svg]:h-full [&>svg]:w-auto"
+      dangerouslySetInnerHTML={{ __html: nyuSvg({ shell: 'box', label: '' }) }}
+    />
+  );
+}
 
 export function App() {
   const lang = useLanguage();
@@ -61,8 +81,8 @@ export function App() {
   const [view, setView] = useState<View>('programs');
   const [apps, setApps] = useState<AppInfo[] | null>(null);
   const [appsError, setAppsError] = useState<string | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [wizard, setWizard] = useState<{ app: AppInfo; mode: WizardMode } | null>(null);
+  const [selectedApp, setSelectedApp] = useState<string | null>(null);
+  const [watch, setWatch] = useState<WatchStatus>({ phase: 'idle' });
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState('');
@@ -77,6 +97,7 @@ export function App() {
 
   const loadApps = useCallback(() => {
     setAppsError(null);
+    iconsApi.clear();
     api
       .appsList()
       .then(setApps)
@@ -89,10 +110,33 @@ export function App() {
   useEffect(() => {
     api.platformInfo().then(setInfo, () => undefined);
     loadApps();
-    // Old sweeps go once per start, with the kept days from the settings.
+    // Old sweeps leave UwUSweep's own Papierkorb once per start, after the kept days.
     api
-      .quarantineCleanup(Number(getSettings().quarantineDays))
-      .catch((error) => console.warn('quarantine cleanup', error));
+      .trashCleanup(Number(getSettings().trashDays))
+      .catch((error) => console.warn('trash cleanup', error));
+  }, [loadApps]);
+
+  // A setup opened through UwUSweep (drop, Open with, the context menu) is watched at once.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let live = true;
+    api.watchStatus().then(
+      (status) => live && setWatch(status),
+      () => undefined,
+    );
+    api
+      .onInstallWatch((status) => {
+        setWatch(status);
+        if (status.phase === 'preparing') setView('watch');
+        // A new program is installed: the list is out of date.
+        if (status.phase === 'done') loadApps();
+      })
+      .then((unlisten) => (live ? (stop = unlisten) : unlisten()))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+      stop?.();
+    };
   }, [loadApps]);
 
   useEffect(() => {
@@ -105,16 +149,11 @@ export function App() {
     );
   }, [lang, os]);
 
-  const show = useCallback((next: View) => {
-    setView(next);
-    setOpenId(null);
-  }, []);
-
   const focusSearch = useCallback(() => {
-    show('programs');
+    setView('programs');
     // The list mounts first when another view was open.
     requestAnimationFrame(() => searchRef.current?.focus());
-  }, [show]);
+  }, []);
 
   useEffect(() => {
     const apple = os === 'mac';
@@ -135,7 +174,8 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey);
   }, [os, focusSearch]);
 
-  const opened = openId ? apps?.find((app) => app.id === openId) : undefined;
+  const watching =
+    watch.phase === 'preparing' || watch.phase === 'running' || watch.phase === 'finishing';
 
   const groups: CommandGroup[] = [
     {
@@ -147,14 +187,20 @@ export function App() {
           label: t(item.label),
           text: t(item.label),
           icon: <Icon icon={item.icon} size="sm" />,
-          onSelect: () => show(item.id),
+          onSelect: () => {
+            setView(item.id);
+            setPaletteOpen(false);
+          },
         })),
         {
           id: 'settings',
           label: t('Einstellungen'),
           text: t('Einstellungen'),
           icon: <Icon icon={ICONS.settings} size="sm" />,
-          onSelect: () => setSettingsOpen(true),
+          onSelect: () => {
+            setPaletteOpen(false);
+            setSettingsOpen(true);
+          },
         },
       ],
     },
@@ -171,11 +217,14 @@ export function App() {
         keywords: app.publisher ? [app.publisher] : [],
         onSelect: () => {
           setView('programs');
-          setOpenId(app.id);
+          setSelectedApp(app.id);
+          setPaletteOpen(false);
         },
       })),
     });
   }
+
+  const wordmark = <Wordmark product="Sweep" icon={<Logo />} />;
 
   return (
     <UwuLabels labels={lang}>
@@ -183,11 +232,7 @@ export function App() {
         <TitleBar
           platform={os}
           controls={controls}
-          brand={
-            <span data-uwu-reveal-origin>
-              <Wordmark product="UwUSweep" shell="box" />
-            </span>
-          }
+          brand={<span data-uwu-reveal-origin>{wordmark}</span>}
           actions={
             <>
               <TitleBarAction
@@ -206,71 +251,66 @@ export function App() {
           }
         />
         <div className="sweep-body">
-          <nav aria-label={t('Ansichten')} className="border-r border-hairline bg-surface p-2">
-            <ul className="flex flex-col gap-1">
+          <nav aria-label={t('Ansichten')} className="sweep-nav">
+            {os === 'mac' && (
+              <div className="px-3 pt-2 pb-4 text-[19px]" data-uwu-reveal-origin>
+                {wordmark}
+              </div>
+            )}
+            <ul className="flex flex-col gap-0.5">
               {VIEWS.map((item) => (
                 <li key={item.id}>
                   <button
                     type="button"
                     aria-current={view === item.id ? 'page' : undefined}
-                    onClick={() => show(item.id)}
-                    className={cx(
-                      'flex h-10 w-full items-center gap-3 rounded-control px-3 text-left text-body',
-                      'focus-visible:shadow-focus focus-visible:outline-none',
-                      view === item.id
-                        ? 'bg-pink-tint font-semibold text-pink-ink'
-                        : 'text-ink hover:bg-elevated',
-                    )}
+                    onClick={() => setView(item.id)}
+                    className="sweep-nav-item"
                   >
                     <Icon icon={item.icon} size="md" />
                     <span className="sweep-nav-label">{t(item.label)}</span>
+                    {item.id === 'programs' && apps && (
+                      <span className="sweep-nav-count">{apps.length}</span>
+                    )}
+                    {item.id === 'watch' && watching && (
+                      <span className="sweep-nav-count">
+                        <StatusDot state="connecting" />
+                        <span className="sr-only">{t('läuft')}</span>
+                      </span>
+                    )}
                   </button>
                 </li>
               ))}
             </ul>
             <NavIndicator />
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              className={cx('sweep-nav-item', 'mt-auto')}
+            >
+              <Icon icon={ICONS.settings} size="md" />
+              <span className="sweep-nav-label">{t('Einstellungen')}</span>
+            </button>
           </nav>
-          <main key={opened ? 'detail' : view} className="sweep-main uwu-page">
-            {view === 'programs' &&
-              (opened ? (
-                <AppDetail
-                  app={opened}
-                  onBack={() => setOpenId(null)}
-                  onUninstall={() => setWizard({ app: opened, mode: 'uninstall' })}
-                  onLeftovers={() => setWizard({ app: opened, mode: 'leftovers' })}
-                />
-              ) : (
-                <Programs
-                  apps={apps}
-                  error={appsError}
-                  os={info?.os}
-                  search={search}
-                  onSearch={setSearch}
-                  searchRef={searchRef}
-                  onReload={loadApps}
-                  onOpen={(app) => setOpenId(app.id)}
-                />
-              ))}
+          <main key={view} className="sweep-main uwu-page">
+            {view === 'programs' && (
+              <Programs
+                apps={apps}
+                error={appsError}
+                info={info}
+                search={search}
+                onSearch={setSearch}
+                searchRef={searchRef}
+                onReload={loadApps}
+                selectedId={selectedApp}
+                onSelect={setSelectedApp}
+              />
+            )}
             {view === 'autostart' && <Autostart />}
-            {view === 'trace' && <Traces />}
-            {view === 'quarantine' && <Quarantine />}
+            {view === 'watch' && <Watch status={watch} info={info} />}
+            {view === 'trash' && <Trash info={info} />}
           </main>
         </div>
       </div>
-      {wizard && (
-        <UninstallWizard
-          app={wizard.app}
-          mode={wizard.mode}
-          info={info}
-          onClose={(changed) => {
-            setWizard(null);
-            if (changed) {
-              setOpenId(null);
-              loadApps();
-            }
-          }}
-        />
-      )}
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} info={info} />
       <CommandPalette
         open={paletteOpen}

@@ -1,6 +1,6 @@
 //! The data UwUSweep shows and acts on. Everything here is serialised to the
 //! page as camelCase JSON, and the same shapes go into the helper's job file,
-//! the quarantine manifests and the saved traces.
+//! the trash manifests and the saved install watches.
 
 use std::path::PathBuf;
 
@@ -105,7 +105,7 @@ pub enum ScanLevel {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Confidence {
-    /// Pre-selected: the name matches, or a trace recorded it.
+    /// Pre-selected: the name matches, or an install watch recorded it.
     High,
     /// Shown, not selected: only a part of the name matches.
     Medium,
@@ -134,7 +134,8 @@ pub struct Leftover {
     /// Bytes on disk, for files and folders.
     pub size: Option<u64>,
     pub confidence: Confidence,
-    /// Which search word matched, or `trace` — shown next to the item.
+    /// Which search word matched, or `trace` (from an install watch; the
+    /// code predates the rename and stays for saved data) — shown next to the item.
     pub reason: String,
     pub needs_admin: bool,
 }
@@ -161,6 +162,21 @@ pub enum AutostartPlace {
     Xdg,
     /// Linux `systemctl --user` unit.
     SystemdUser,
+    /// Windows service that starts with the system (not Windows' own).
+    Service,
+    /// Windows scheduled task with a logon or boot trigger (not Microsoft's).
+    ScheduledTask,
+}
+
+/// How much an entry slows down the start, high first in the list.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Impact {
+    /// Also when the program is not found: nothing is loaded then.
+    #[default]
+    Low,
+    Medium,
+    High,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -175,43 +191,53 @@ pub struct AutostartEntry {
     pub location: String,
     pub enabled: bool,
     pub needs_admin: bool,
+    /// The program that starts (or the `.lnk`), for its icon. `None` when the
+    /// command names no file that exists.
+    #[serde(default)]
+    pub exe: Option<String>,
+    #[serde(default)]
+    pub impact: Impact,
 }
 
-/// One thing that was moved into the quarantine.
+/// One thing that was moved into the trash.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuarantineItem {
+pub struct TrashItem {
     pub kind: ItemKind,
     /// Where it was, as in [`Leftover::path`].
     pub original: String,
     pub value: Option<String>,
-    /// Its name inside the batch folder (`files/0`, `registry/3.json`…).
+    /// Its name inside the batch folder (`files/0`, `registry/3.json`…), or
+    /// [`crate::trash::SYSTEM`] for a file in the system trash.
     pub stored: String,
+    /// macOS: where in the system Trash it lies now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trashed: Option<String>,
     pub size: Option<u64>,
 }
 
 /// One "sweep": everything removed for one app at one time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct QuarantineBatch {
+pub struct TrashBatch {
     pub id: String,
     pub app_name: String,
     /// Seconds since the Unix epoch.
     pub created: u64,
-    pub items: Vec<QuarantineItem>,
+    pub items: Vec<TrashItem>,
     /// The batch was made by the elevated helper; restoring it needs it too.
     pub needs_admin: bool,
 }
 
-/// What an install trace recorded: everything that was new afterwards.
+/// What an install watch recorded: everything that was new afterwards.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct Trace {
+pub struct InstallWatch {
     pub id: String,
     /// The name the user gave, or the app the install added.
     pub name: String,
     pub created: u64,
-    /// App ids that appeared in the app list during the trace.
+    /// App ids that appeared in the app list during the watch.
     pub app_ids: Vec<String>,
     pub items: Vec<Leftover>,
 }

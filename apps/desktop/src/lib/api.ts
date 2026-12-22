@@ -6,6 +6,7 @@
  */
 
 import { invoke } from '@tauri-apps/api/core';
+import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import { locale } from './i18n';
 
 export type Command = { kind: 'line'; line: string } | { kind: 'argv'; argv: string[] };
@@ -60,42 +61,76 @@ export type AutostartPlace =
   | 'launchAgentSystem'
   | 'launchDaemon'
   | 'xdg'
-  | 'systemdUser';
+  | 'systemdUser'
+  | 'service'
+  | 'scheduledTask';
+
+// --- Autostart (sweep-autostart) ---
+
+/** How much an entry slows down the start; the list comes high first. */
+export type AutostartImpact = 'high' | 'medium' | 'low';
 
 export type AutostartEntry = {
   id: string;
+  /** The program's name (macOS: the app's, else the job label). */
   name: string;
   command: string;
   place: AutostartPlace;
+  /** Path or registry location / task path, for the tech details. */
   location: string;
   enabled: boolean;
   needsAdmin: boolean;
+  /** The program file (or Windows `.lnk`) for the icon; null when not found. */
+  exe?: string | null;
+  impact: AutostartImpact;
 };
 
-export type QuarantineItem = {
-  kind: ItemKind;
-  original: string;
-  value?: string | null;
-  stored: string;
-  size?: number | null;
-};
+// --- Install watch -------------------------------------------------------
+// A setup opened through UwUSweep (Explorer's "Install with UwUSweep", Open
+// with, a file argument, a second start, a drop on the window, or
+// `api.watchPick`) is watched by itself: snapshot, the setup runs, snapshot
+// again once it has exited. Rust sends every change as `install-watch`.
 
-export type QuarantineBatch = {
+/** What an install watch recorded. Leftovers from it carry `reason: 'trace'`. */
+export type InstallWatch = {
   id: string;
-  appName: string;
-  /** Seconds since the epoch. */
-  created: number;
-  items: QuarantineItem[];
-  needsAdmin: boolean;
-};
-
-export type Trace = {
-  id: string;
+  /** The app the install added, else the setup's file name. */
   name: string;
+  /** Seconds since the epoch. */
   created: number;
   appIds: string[];
   items: Leftover[];
 };
+
+export type WatchStatus =
+  | { phase: 'idle' }
+  /** The snapshot before; the setup starts after it. */
+  | { phase: 'preparing'; setup: string }
+  /** `auto`: ends when the setup exits; otherwise the user ends it with `watchFinish`. */
+  | { phase: 'running'; setup: string; auto: boolean }
+  /** The snapshot after. */
+  | { phase: 'finishing'; setup: string }
+  | { phase: 'done'; watch: InstallWatch }
+  /** `error` is `'cancelled'` when the admin prompt was declined. */
+  | { phase: 'failed'; setup: string; error: string };
+
+export const watchApi = {
+  /** The current state, for a page that (re)loads while a watch runs. */
+  watchStatus: () => invoke<WatchStatus>('watch_status'),
+  /** File dialog, then starts the watch; `null` when the dialog was closed. */
+  watchPick: () => invoke<string | null>('watch_pick'),
+  /** Ends a running watch now (needed when `auto` is false). */
+  watchFinish: () => invoke<InstallWatch>('watch_finish'),
+  /** Drops the running watch or the last result; the setup keeps running. */
+  watchCancel: () => invoke<void>('watch_cancel'),
+  watchesList: () => invoke<InstallWatch[]>('watches_list'),
+  watchDelete: (id: string) => invoke<void>('watch_delete', { id }),
+  /** Every status change; call the returned function to stop listening. */
+  onInstallWatch: (handler: (status: WatchStatus) => void): Promise<UnlistenFn> =>
+    listen<WatchStatus>('install-watch', (event) => handler(event.payload)),
+};
+
+// --- end install watch ---------------------------------------------------
 
 export type PlatformInfo = {
   os: 'windows' | 'macos' | 'linux';
@@ -107,9 +142,45 @@ export type PlatformInfo = {
 /** Path and why it failed. */
 export type Failure = [string, string];
 
-export type SweepReport = { batches: QuarantineBatch[]; failed: Failure[] };
+// --- Papierkorb (trash) ---
+
+/** Files go to the system trash (`stored` = 'system'); registry entries to UwUSweep's own. */
+export type TrashItem = {
+  kind: ItemKind;
+  original: string;
+  value?: string | null;
+  /** `files/0`, `registry/3.json` inside the batch folder, or 'system'. */
+  stored: string;
+  /** macOS: where in the Trash it lies now. */
+  trashed?: string | null;
+  size?: number | null;
+};
+
+export type TrashBatch = {
+  id: string;
+  appName: string;
+  /** Seconds since the epoch. */
+  created: number;
+  items: TrashItem[];
+  needsAdmin: boolean;
+};
+
+export type SweepReport = { batches: TrashBatch[]; failed: Failure[] };
+
+export const trashApi = {
+  trashPut: (appName: string, items: Leftover[]) =>
+    invoke<SweepReport>('trash_put', { appName, items }),
+  trashList: () => invoke<TrashBatch[]>('trash_list'),
+  trashRestore: (id: string) => invoke<Failure[]>('trash_restore', { id }),
+  trashPurge: (id: string) => invoke<void>('trash_purge', { id }),
+  trashCleanup: (days: number) => invoke<number>('trash_cleanup', { days }),
+  trashReveal: (id: string) => invoke<void>('trash_reveal', { id }),
+};
+
+// --- end Papierkorb ---
 
 export const api = {
+  ...trashApi,
   platformInfo: () => invoke<PlatformInfo>('platform_info'),
   appsList: () => invoke<App[]>('apps_list'),
   leftoversScan: (appId: string, level: ScanLevel) =>
@@ -120,27 +191,45 @@ export const api = {
       quiet,
       restorePoint,
     }),
-  quarantinePut: (appName: string, items: Leftover[]) =>
-    invoke<SweepReport>('quarantine_put', { appName, items }),
-  quarantineList: () => invoke<QuarantineBatch[]>('quarantine_list'),
-  quarantineRestore: (id: string) => invoke<Failure[]>('quarantine_restore', { id }),
-  quarantinePurge: (id: string) => invoke<void>('quarantine_purge', { id }),
-  quarantineCleanup: (days: number) => invoke<number>('quarantine_cleanup', { days }),
-  quarantineReveal: (id: string) => invoke<void>('quarantine_reveal', { id }),
   autostartList: () => invoke<AutostartEntry[]>('autostart_list'),
   autostartSet: (entry: AutostartEntry, enabled: boolean) =>
     invoke<void>('autostart_set', { entry, enabled }),
-  traceStart: () => invoke<void>('trace_start'),
-  traceFinish: (name: string) => invoke<Trace>('trace_finish', { name }),
-  traceCancel: () => invoke<void>('trace_cancel'),
-  tracesList: () => invoke<Trace[]>('traces_list'),
-  traceDelete: (id: string) => invoke<void>('trace_delete', { id }),
-  installPick: () => invoke<string | null>('install_pick'),
-  installerOpen: (path: string) => invoke<void>('installer_open', { path }),
+  ...watchApi,
   revealPath: (path: string) => invoke<void>('reveal_path', { path }),
   openLink: (url: string) => invoke<void>('open_link', { url }),
   logDetail: (on: boolean) => invoke<void>('log_detail', { on }),
   openLogFolder: () => invoke<void>('open_log_folder'),
+};
+
+// ------------------------------------------------------------ program icons
+
+/**
+ * Real program icons as `data:` URLs (PNG or SVG), or `null` when a program
+ * has none: then show the neutral app symbol from the design package's
+ * `ICONS`, never a blob avatar. Rust keeps converted icons on disk; these
+ * also remember each answer for the session, so rows can ask freely.
+ */
+const iconRequests = new Map<string, Promise<string | null>>();
+
+function remembered(key: string, load: () => Promise<string | null>) {
+  let request = iconRequests.get(key);
+  if (!request) {
+    request = load().catch(() => null);
+    iconRequests.set(key, request);
+  }
+  return request;
+}
+
+export const iconsApi = {
+  /** The icon of an app from the last `appsList()`, by its id. */
+  appIcon: (id: string) => remembered(`app:${id}`, () => invoke<string | null>('app_icon', { id })),
+  /** The icon of the program an autostart entry starts. */
+  programIcon: ({ command, location }: Pick<AutostartEntry, 'command' | 'location'>) =>
+    remembered(`program:${command}\n${location}`, () =>
+      invoke<string | null>('program_icon', { command, location }),
+    ),
+  /** Forget remembered answers, e.g. after a new app list. */
+  clear: () => iconRequests.clear(),
 };
 
 export const isCancelled = (error: unknown) => String(error) === 'cancelled';

@@ -275,6 +275,14 @@ pub fn delete_after_exit(file: &Path) {
         .spawn();
 }
 
+/// Whether Windows speaks German to this user, for texts the setup leaves
+/// behind (Explorer's menu entry).
+pub fn prefers_german() -> bool {
+    // SAFETY: no arguments, returns a language id.
+    let lang = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
+    lang & 0x3ff == 0x07
+}
+
 pub fn ask(title: &str, text: &str) -> bool {
     unsafe {
         MessageBoxW(

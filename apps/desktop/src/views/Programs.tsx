@@ -1,22 +1,28 @@
-/** Every installed program: search, sort, filter by where it came from. */
+/** Every installed program on the left; the chosen one, and uninstalling it, on the right. */
 
 import {
-  Avatar,
-  Button,
   EmptyState,
   Hint,
   Icon,
+  IconButton,
   ICONS,
+  NyuScene,
   Segmented,
-  Spinner,
   TextInput,
-  cx,
 } from '@uwusuite/design';
 import type { RefObject } from 'react';
-import { useMemo, useState } from 'react';
-import { formatBytes, formatDate, type App, type PlatformInfo, type SourceKind } from '../lib/api';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import {
+  formatBytes,
+  formatDate,
+  iconsApi,
+  type App,
+  type PlatformInfo,
+  type SourceKind,
+} from '../lib/api';
 import { N_, t, useLanguage } from '../lib/i18n';
-import { AppTags, Art, ViewHeader } from './common';
+import { ListHeader, Loading, ProgramIcon, Row, SplitView } from './common';
+import { ProgramDetail } from './ProgramDetail';
 
 type Sort = 'name' | 'size' | 'date';
 type Filter = 'all' | 'desktop' | 'store' | 'package' | 'flatpak' | 'snap';
@@ -48,26 +54,30 @@ function filtersFor(os: PlatformInfo['os'] | undefined): Filter[] {
 export function Programs({
   apps,
   error,
-  os,
+  info,
   search,
   onSearch,
   searchRef,
   onReload,
-  onOpen,
+  selectedId,
+  onSelect,
 }: {
   apps: App[] | null;
   error: string | null;
-  os: PlatformInfo['os'] | undefined;
+  info: PlatformInfo | null;
   search: string;
   onSearch: (value: string) => void;
   searchRef: RefObject<HTMLInputElement>;
   onReload: () => void;
-  onOpen: (app: App) => void;
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
 }) {
   const lang = useLanguage();
   const [sort, setSort] = useState<Sort>('name');
   const [filter, setFilter] = useState<Filter>('all');
-  const filters = filtersFor(os);
+  // While a program is being uninstalled, the list stays on it.
+  const [busy, setBusy] = useState(false);
+  const filters = filtersFor(info?.os);
 
   const shown = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
@@ -85,23 +95,24 @@ export function Programs({
     return list;
   }, [apps, search, filter, sort, lang]);
 
-  return (
-    <section aria-labelledby="programs-title">
-      <ViewHeader
-        title={<span id="programs-title">{t('Programme')}</span>}
-        subtitle={
-          apps
-            ? t('{count} Programme installiert', { count: apps.length })
-            : t('Ich schaue nach, was installiert ist …')
-        }
+  // An uninstalled program leaves the list before its leftovers are swept; the detail keeps it.
+  const held = useRef<App | undefined>(undefined);
+  const found = selectedId ? apps?.find((app) => app.id === selectedId) : undefined;
+  if (found) held.current = found;
+  const selected = found ?? (busy && held.current?.id === selectedId ? held.current : undefined);
+  const iconOf = useCallback((id: string) => () => iconsApi.appIcon(id), []);
+
+  const list = (
+    <section aria-labelledby="programs-title" className="flex h-full min-h-0 flex-col">
+      <ListHeader
+        id="programs-title"
+        title={t('Programme')}
+        count={apps?.length}
         actions={
-          <Button variant="secondary" size="sm" icon={ICONS.refresh} onClick={onReload}>
-            {t('Neu laden')}
-          </Button>
+          <IconButton icon={ICONS.refresh} label={t('Neu laden')} size="sm" onClick={onReload} />
         }
-      />
-      <div className="flex flex-wrap items-center gap-3 px-6 pb-4">
-        <label className="relative min-w-[14rem] flex-1">
+      >
+        <label className="relative">
           <span className="sr-only">{t('Programme durchsuchen')}</span>
           <Icon
             icon={ICONS.search}
@@ -117,76 +128,100 @@ export function Programs({
             className="pl-9"
           />
         </label>
-        <Segmented
-          label={t('Sortieren nach')}
-          value={sort}
-          onChange={setSort}
-          options={[
-            { value: 'name', label: t('Name') },
-            { value: 'size', label: t('Größe') },
-            { value: 'date', label: t('Datum') },
-          ]}
-        />
-        {filters.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2">
           <Segmented
-            label={t('Herkunft')}
-            value={filters.includes(filter) ? filter : 'all'}
-            onChange={setFilter}
-            options={filters.map((value) => ({ value, label: t(FILTER_LABELS[value]) }))}
+            label={t('Sortieren nach')}
+            value={sort}
+            onChange={setSort}
+            options={[
+              { value: 'name', label: t('Name') },
+              { value: 'size', label: t('Größe') },
+              { value: 'date', label: t('Datum') },
+            ]}
           />
-        )}
-      </div>
+          {filters.length > 1 && (
+            <Segmented
+              label={t('Herkunft')}
+              value={filters.includes(filter) ? filter : 'all'}
+              onChange={setFilter}
+              options={filters.map((value) => ({ value, label: t(FILTER_LABELS[value]) }))}
+            />
+          )}
+        </div>
+      </ListHeader>
       {error && (
-        <Hint tone="danger" className="mx-6 mb-4">
+        <Hint tone="danger" className="mx-4 mb-3">
           {t('Die Programmliste ging nicht: {error}', { error })}
         </Hint>
       )}
-      {apps === null ? (
-        <div role="status" className="flex items-center gap-3 px-6 py-8 text-muted">
-          <Spinner /> {t('Ich schaue nach, was installiert ist …')}
-        </div>
-      ) : shown.length === 0 ? (
-        <EmptyState
-          art={<Art mood="puzzled" />}
-          title={search ? t('Nichts gefunden') : t('Keine Programme')}
-          body={
-            search
-              ? t('Zu „{query}“ passt kein Programm.', { query: search })
-              : t('Hier ist es gerade ganz leer.')
-          }
-        />
-      ) : (
-        <ul className="flex flex-col gap-1 px-4 pb-6" aria-label={t('Programme')}>
-          {shown.map((app) => (
-            <li key={app.id}>
-              <button
-                type="button"
-                onClick={() => onOpen(app)}
-                className={cx(
-                  'grid w-full grid-cols-[auto_1fr_auto] items-center gap-3 rounded-card px-3 py-2.5 text-left',
-                  'hover:bg-elevated focus-visible:shadow-focus focus-visible:outline-none',
-                )}
-              >
-                <Avatar name={app.name} />
-                <span className="min-w-0">
-                  <span className="block truncate font-semibold">{app.name}</span>
-                  <span className="block truncate text-meta text-muted">
-                    {[app.publisher, app.version].filter(Boolean).join(' · ')}
+      <div className="min-h-0 flex-1 overflow-auto px-2 pb-3">
+        {apps === null ? (
+          <Loading>{t('Ich schaue nach, was installiert ist …')}</Loading>
+        ) : shown.length === 0 ? (
+          <EmptyState
+            compact
+            art={<NyuScene name={search ? 'noResults' : 'empty'} />}
+            title={search ? t('Nichts gefunden') : t('Keine Programme')}
+            body={
+              search
+                ? t('Zu „{query}“ passt kein Programm.', { query: search })
+                : t('Hier ist es gerade ganz leer.')
+            }
+          />
+        ) : (
+          <ul className="flex flex-col gap-0.5" aria-label={t('Programme')}>
+            {shown.map((app) => (
+              <li key={app.id}>
+                <Row
+                  selected={app.id === selectedId}
+                  disabled={busy && app.id !== selectedId}
+                  onSelect={() => onSelect(app.id)}
+                >
+                  <ProgramIcon load={iconOf(app.id)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-semibold">{app.name}</span>
+                    <span className="block truncate text-meta text-muted">
+                      {app.publisher || t('Unbekannter Hersteller')}
+                    </span>
                   </span>
-                </span>
-                <span className="flex flex-col items-end gap-1 text-meta text-muted">
-                  <span>
-                    {[formatBytes(app.size), formatDate(app.installedOn)]
-                      .filter(Boolean)
-                      .join(' · ')}
+                  <span className="flex shrink-0 flex-col items-end text-meta text-muted tabular-nums">
+                    <span>{formatBytes(app.size) || '–'}</span>
+                    <span className="text-caption">{formatDate(app.installedOn)}</span>
                   </span>
-                  <AppTags app={app} />
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+                </Row>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
+  );
+
+  return (
+    <SplitView
+      open={Boolean(selected)}
+      list={list}
+      detail={
+        selected ? (
+          <ProgramDetail
+            key={selected.id}
+            app={selected}
+            info={info}
+            onBack={() => onSelect(null)}
+            onBusy={setBusy}
+            onChanged={onReload}
+          />
+        ) : (
+          <EmptyState
+            className="h-full"
+            art={<NyuScene name="pick" />}
+            title={t('Such dir ein Programm aus')}
+            body={t(
+              'Links siehst du alles, was installiert ist. Wähl eins, dann zeige ich dir, was es mitbringt und wie es wieder verschwindet.',
+            )}
+          />
+        )
+      }
+    />
   );
 }

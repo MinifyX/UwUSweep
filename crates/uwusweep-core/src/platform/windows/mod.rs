@@ -3,6 +3,7 @@
 
 mod apps;
 mod autostart;
+mod icon;
 mod registry;
 mod secure;
 
@@ -29,15 +30,17 @@ use windows_sys::Win32::UI::Shell::{
     FOLDERID_CommonPrograms, FOLDERID_Desktop, FOLDERID_LocalAppData, FOLDERID_LocalAppDataLow,
     FOLDERID_Profile, FOLDERID_ProgramData, FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86,
     FOLDERID_Programs, FOLDERID_PublicDesktop, FOLDERID_RoamingAppData, FOLDERID_UserProgramFiles,
-    SHGetKnownFolderPath, ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
+    SHGetKnownFolderPath, ShellExecuteExW, ShellExecuteW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC,
     SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_HIDE;
+use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
 
+pub(crate) use apps::run_line;
 pub use apps::{list_apps, uninstall};
 pub use autostart::{autostart_list, autostart_set};
-pub use registry::{quarantine_registry, registry_leftovers, registry_snapshot, restore_registry};
-pub use secure::{admin_quarantine_root, secure_dir};
+pub use icon::{app_icon, convert_icon, program_icon};
+pub use registry::{registry_leftovers, registry_snapshot, restore_registry, trash_registry};
+pub use secure::{admin_trash_root, secure_dir};
 
 use super::windows_parse as wp;
 use crate::scan::Root;
@@ -141,6 +144,31 @@ fn shell_execute_runas(file: &str, params: &str, show: i32) -> Result<u32> {
         GetExitCodeProcess(info.hProcess, &mut code);
         CloseHandle(info.hProcess);
         Ok(code)
+    }
+}
+
+/// Opens a file with its default program, without waiting.
+pub(crate) fn shell_open(path: &Path) -> Result<()> {
+    let (verb, file) = (wide("open"), wide(path));
+    // SAFETY: the strings outlive the call; the window handle may be null.
+    let r = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    // Documented: anything above 32 is success.
+    if r as isize > 32 {
+        Ok(())
+    } else {
+        Err(Error::Failed(format!(
+            "Windows could not open this file ({}).",
+            r as isize
+        )))
     }
 }
 

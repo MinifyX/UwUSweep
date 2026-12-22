@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.0-beta.1
+
+- Neues Aussehen auf UwUSuite-Design 2.6: links die Liste, rechts die Details.
+  Deinstallieren und Reste-Suche laufen direkt im Detail statt in einem eigenen Assistenten.
+- Programme zeigen ihre echten Icons. Ohne Icon gibt es ein neutrales App-Symbol.
+- Neues App-Icon: der Mülleimer-Sticker.
+- Papierkorb statt Quarantäne: Dateien landen im Papierkorb des Systems,
+  Registry- und Autostart-Einträge im Papierkorb von UwUSweep (30 Tage).
+  Alte Quarantäne-Einträge bleiben wiederherstellbar.
+- Autostart neu: Icons und Programmname, wie stark ein Eintrag den Start bremst,
+  dazu Dienste und geplante Aufgaben (Windows), LaunchAgents/-Daemons (macOS)
+  und systemd-Units (Linux). Pro Eintrag ein Schalter.
+- „Installationen mitschreiben“ heißt jetzt „Installation beobachten“ und startet von
+  selbst, wenn ein Setup über UwUSweep geöffnet wird: per Rechtsklick
+  „Mit UwUSweep installieren“, „Öffnen mit“ oder Hineinziehen.
+- Behoben: Der Name stand als „UwUUwUSweep“ in der Titelleiste.
+
 ## 0.1.0-beta.2
 
 - Bewegung: Das Fenster öffnet sich mit einem Kreis aus dem Logo, die Markierung

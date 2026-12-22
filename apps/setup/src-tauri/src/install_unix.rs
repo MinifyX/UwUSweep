@@ -83,7 +83,7 @@ pub struct Layout {
     applications: PathBuf,
     #[cfg_attr(target_os = "macos", allow(dead_code))]
     desktop: PathBuf,
-    /// Everything UwUSweep keeps — its settings, the quarantine, the install
+    /// Everything UwUSweep keeps — its settings, the trash, the install
     /// traces, WebKit's data: removed on request.
     data: Vec<PathBuf>,
     pub sandbox: bool,

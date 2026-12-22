@@ -26,13 +26,16 @@
 - **Reste suchen:** Ordner, Dateien und (unter Windows) Registry-Schlüssel, die
   zur App gehören. Stufe _Sicher_ nimmt nur eindeutige Treffer, _Gründlich_
   auch ähnliche. Eindeutige Reste sind vorausgewählt, der Rest nicht.
-- **Quarantäne statt Löschen:** Reste werden verschoben, Registry-Schlüssel
-  vorher exportiert. Ein Klick holt alles zurück; nach 30 Tagen (einstellbar)
-  wird endgültig gelöscht.
-- **Installationen mitschreiben:** Schnappschuss vor und nach einem Setup. Was
-  dazugekommen ist, findet UwUSweep beim Deinstallieren sicher wieder.
-- **Autostart:** sehen, was beim Anmelden mitstartet, und es ein- oder
-  ausschalten.
+- **Papierkorb statt Löschen:** Dateien landen im Papierkorb des Systems,
+  Registry- und Autostart-Einträge im kleinen Papierkorb von UwUSweep. Ein
+  Klick holt alles zurück; was UwUSweep selbst aufhebt, wird nach 30 Tagen
+  (einstellbar) endgültig gelöscht.
+- **Installation beobachten:** Ein Setup, das über UwUSweep geöffnet wird
+  (hineinziehen, „Öffnen mit“, unter Windows Rechtsklick → „Mit UwUSweep
+  installieren“), wird von selbst beobachtet. Was dazugekommen ist, findet
+  UwUSweep beim Deinstallieren sicher wieder.
+- **Autostart:** Apps, Dienste und geplante Aufgaben mit echtem Icon und
+  Einfluss auf den Start; jeder Eintrag mit einem Schalter, Entfernen im Detail.
 
 Admin-Rechte fragt UwUSweep nur an, wenn ein Schritt sie wirklich braucht
 (UAC, die macOS-Passwortabfrage bzw. pkexec). Keine Telemetrie, kein Konto,
@@ -84,7 +87,7 @@ den Notizen aus `release-notes/` an, siehe
 | ---------------------- | ---------------------------------------------------------------- |
 | `apps/desktop`         | Die Tauri-2-App (React-Oberfläche + Rust-Hülle)                  |
 | `apps/setup`           | Installer und Deinstaller für alle drei Systeme                  |
-| `crates/uwusweep-core` | App-Listen, Reste-Suche, Quarantäne, Mitschreiben, Admin-Helfer  |
+| `crates/uwusweep-core` | App-Listen, Reste-Suche, Papierkorb, Beobachten, Admin-Helfer    |
 | `brand/`               | Mülleimer-Sticker (App-Icons v2): Icon, Symbol, Taskleisten-Icon |
 | `scripts/`             | Setup, Icons, Release-Text, AUR-Paket                            |
 

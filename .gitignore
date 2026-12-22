@@ -34,3 +34,6 @@ pnpm-debug.log*
 
 # Agent worktrees
 .claude/worktrees/
+
+# Nyu poses, filled only by the release build (private)
+apps/*/public/nyu/
