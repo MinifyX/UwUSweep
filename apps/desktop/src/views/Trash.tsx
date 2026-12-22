@@ -32,7 +32,7 @@ import {
 import { t } from '../lib/i18n';
 import { useSettings } from '../lib/settings';
 import { toasts } from '../lib/toasts';
-import { BackButton, ListHeader, Loading, Row, SplitView } from './common';
+import { BackButton, ListHeader, Loading, Row, SplitView, things } from './common';
 
 const DAY = 86_400;
 
@@ -161,10 +161,7 @@ export function Trash({ info }: { info: PlatformInfo | null }) {
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold">{batch.appName}</span>
                     <span className="block truncate text-meta text-muted">
-                      {[
-                        formatDate(batch.created),
-                        t('{count} Sachen', { count: batch.items.length }),
-                      ].join(' · ')}
+                      {[formatDate(batch.created), things(batch.items.length)].join(' · ')}
                     </span>
                   </span>
                   <span className="shrink-0 text-meta text-muted tabular-nums">

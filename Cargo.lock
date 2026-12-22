@@ -4266,7 +4266,7 @@ dependencies = [
 
 [[package]]
 name = "uwusweep-core"
-version = "0.1.0-beta.2"
+version = "0.2.0-beta.1"
 dependencies = [
  "libc",
  "objc2",
@@ -4287,7 +4287,7 @@ dependencies = [
 
 [[package]]
 name = "uwusweep-desktop"
-version = "0.1.0-beta.2"
+version = "0.2.0-beta.1"
 dependencies = [
  "parking_lot",
  "serde",
@@ -4305,7 +4305,7 @@ dependencies = [
 
 [[package]]
 name = "uwusweep-setup"
-version = "0.1.0-beta.2"
+version = "0.2.0-beta.1"
 dependencies = [
  "libc",
  "serde",

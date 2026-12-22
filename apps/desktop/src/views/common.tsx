@@ -5,6 +5,11 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { App, Failure, Source } from '../lib/api';
 import { t } from '../lib/i18n';
 
+/** "1 Sache" / "3 Sachen". */
+export function things(count: number): string {
+  return count === 1 ? t('1 Sache') : t('{count} Sachen', { count });
+}
+
 /** "Desktop-App", "Store", "Flatpak" … for a source tag. */
 export function sourceLabel(source: Source): string {
   switch (source.kind) {

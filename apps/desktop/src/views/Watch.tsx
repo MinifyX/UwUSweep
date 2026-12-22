@@ -34,7 +34,7 @@ import {
 } from '../lib/api';
 import { t } from '../lib/i18n';
 import { toasts } from '../lib/toasts';
-import { BackButton, ListHeader, Loading, Row, SplitView } from './common';
+import { BackButton, ListHeader, Loading, Row, SplitView, things } from './common';
 
 const NOW = 'now';
 
@@ -113,10 +113,7 @@ export function Watch({ status, info }: { status: WatchStatus; info: PlatformInf
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-semibold">{watch.name}</span>
                     <span className="block truncate text-meta text-muted">
-                      {[
-                        formatDate(watch.created),
-                        t('{count} Sachen', { count: watch.items.length }),
-                      ].join(' · ')}
+                      {[formatDate(watch.created), things(watch.items.length)].join(' · ')}
                     </span>
                   </span>
                 </Row>
@@ -367,11 +364,7 @@ function Recording({
       ]
         .filter((group) => group.items.length > 0)
         .map((group) => (
-          <Card
-            key={group.title}
-            title={group.title}
-            subtitle={t('{count} Sachen', { count: group.items.length })}
-          >
+          <Card key={group.title} title={group.title} subtitle={things(group.items.length)}>
             <ul className="flex flex-col gap-2">
               {group.items.map((item, index) => (
                 <li key={index} className="flex flex-wrap items-baseline gap-x-2">
